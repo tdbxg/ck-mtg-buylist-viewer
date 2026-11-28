@@ -1,22 +1,31 @@
 #!/usr/bin/env python3
 """Build a multi-store (Card Rush + Hareruya) buy price comparison table.
 
-This is a UNION, not a Card-Rush-only intersection: every Hareruya row that can
-be uniquely resolved to a Scryfall printing is included, even when Card Rush
-does not buy that card. Where both stores price the same printing + foil +
-language, both prices sit side by side.
+This is a UNION, not a Card-Rush-only intersection. Hareruya rows are resolved
+to Scryfall printings in two passes:
+
+1. Preferred: ``set(from the Hareruya tag, suffix stripped) + collector number
+   + finish`` against the Scryfall bulk. This is precise and matches the way
+   Card Rush rows are resolved.
+2. Fallback: the existing ``name_key|set|finish`` resolutions cache, accepted
+   only when it is complete and unique.
+
+Where both stores price the same printing + foil + language, both prices sit
+side by side.
 """
 
 from __future__ import annotations
 
 import gzip
 import json
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
 from build_hareruya_opportunities import SET_ALIASES, name_key
 from hareruya_bulk_prints import read_cards
+from match_cardrush_buylist import number
 
 ROOT = Path(__file__).resolve().parents[1]
 CARDRUSH_PATH = ROOT / "cardrush_buylist_matched.json.gz"
@@ -26,13 +35,7 @@ CK_PATH = ROOT / "data.json.gz"
 BULK_PATH = ROOT / ".cache" / "hareruya-scryfall" / "default.jsonl.gz"
 OUTPUT_PATH = ROOT / "cardrush_hareruya_compare.json.gz"
 
-
-def hareruya_set_code(raw: str) -> str | None:
-    match = __import__("re").fullmatch(r"([A-Za-z0-9]{2,6})", (raw or "").strip())
-    if not match:
-        return None
-    code = match.group(1)
-    return SET_ALIASES.get(code, code.lower())
+SET_RE = re.compile(r"([A-Za-z0-9]{2,6})(?:-([A-Za-z]{1,3}))?")
 
 
 def card_image(card: dict[str, Any]) -> str:
@@ -44,28 +47,54 @@ def card_image(card: dict[str, Any]) -> str:
     return images.get("normal") or images.get("large") or images.get("small") or ""
 
 
+def parse_hareruya_set(raw: str) -> tuple[str | None, str]:
+    match = SET_RE.fullmatch((raw or "").strip())
+    if not match:
+        return None, ""
+    base = SET_ALIASES.get(match.group(1), match.group(1).lower())
+    return base, (match.group(2) or "")
+
+
 def lang_of(raw: str) -> str:
     return "JP" if raw == "日本語" else ("EN" if raw == "英語" else raw)
 
 
-def resolve_hareruya(items: list[dict[str, Any]], resolutions: dict[str, Any]) -> dict[tuple[str, bool, str], dict[str, Any]]:
+def resolve_hareruya(
+    items: list[dict[str, Any]],
+    resolutions: dict[str, Any],
+    bulk_by_setnum: dict[tuple[str, str], list[dict[str, Any]]],
+) -> dict[tuple[str, bool, str], dict[str, Any]]:
     """(scryfallId, foil, language) -> Hareruya buy price + metadata."""
     out: dict[tuple[str, bool, str], dict[str, Any]] = {}
     for it in items:
-        code = hareruya_set_code(it.get("set"))
-        if not code:
+        raw_name = it.get("name") or ""
+        lowered = raw_name.casefold()
+        if "token" in lowered or "emblem" in lowered or "トークン" in raw_name or "エンブレム" in raw_name:
+            # Tokens/emblems are not tradeable singles; their collector numbers
+            # collide with real cards, so never match them.
+            continue
+        base, treatment = parse_hareruya_set(it.get("set"))
+        if not base:
             continue
         foil = bool(it.get("foil"))
         finish = "foil" if foil else "nonfoil"
-        key = f"{name_key(it.get('name'))}|{code}|{finish}"
-        entry = resolutions.get(key)
-        if not entry or entry.get("complete") is not True:
-            continue
-        cards = entry.get("cards") or []
-        if len(cards) != 1:
-            continue
-        card = cards[0]
-        sid = card.get("id")
+        sid: str | None = None
+        num = number(it.get("collectorNumber"))
+        if num:
+            cards = bulk_by_setnum.get((base, num))
+            if cards:
+                hits = [c for c in cards if finish in (c.get("finishes") or [])]
+                if treatment == "BF":
+                    hits = [c for c in hits if c.get("border_color") == "borderless"]
+                if len(hits) == 1:
+                    sid = hits[0].get("id")
+        if not sid:
+            key = f"{name_key(it.get('name'))}|{base}|{finish}"
+            entry = resolutions.get(key)
+            if entry and entry.get("complete") is True:
+                cards = entry.get("cards") or []
+                if len(cards) == 1:
+                    sid = cards[0].get("id")
         if not sid:
             continue
         buy = it.get("buy") or {}
@@ -78,11 +107,35 @@ def resolve_hareruya(items: list[dict[str, Any]], resolutions: dict[str, Any]) -
                 "buyUrl": str(it.get("buyUrl") or ""),
                 "name": it.get("name") or "",
                 "nameJa": it.get("nameJa") or "",
-                "set": card.get("set") or code,
-                "number": str(card.get("collector_number") or ""),
-                "image": card_image(card),
             }
     return out
+
+
+def load_bulk() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str], list[dict[str, Any]]]]:
+    info: dict[str, dict[str, Any]] = {}
+    by_setnum: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    if not BULK_PATH.exists():
+        return info, by_setnum
+    for card in read_cards(BULK_PATH):
+        sid = card.get("id")
+        if not sid:
+            continue
+        info[sid] = {
+            "name": card.get("name") or "",
+            "set": card.get("set") or "",
+            "number": str(card.get("collector_number") or ""),
+            "rarity": card.get("rarity") or "",
+            "releasedAt": card.get("released_at") or "",
+            "image": card_image(card),
+        }
+        n = number(card.get("collector_number"))
+        if card.get("set") and n:
+            by_setnum.setdefault((card["set"], n), []).append({
+                "id": sid,
+                "finishes": card.get("finishes") or [],
+                "border_color": card.get("border_color"),
+            })
+    return info, by_setnum
 
 
 def main() -> int:
@@ -98,6 +151,8 @@ def main() -> int:
             if sid and cn:
                 cn_by_scryfall.setdefault(sid, cn)
 
+    info, by_setnum = load_bulk()
+
     cr_map: dict[tuple[str, bool, str], dict[str, Any]] = {}
     for row in cr.get("items", []):
         sid = row.get("scryfallId")
@@ -106,42 +161,28 @@ def main() -> int:
             continue
         cr_map[(sid, bool(row.get("foil")), lang)] = row
 
-    hr_map = resolve_hareruya(hr.get("items", []), resolutions)
+    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum)
 
     keys = set(cr_map) | set(hr_map)
-    wanted_ids = {k[0] for k in keys}
-    bulk_info: dict[str, dict[str, Any]] = {}
-    if BULK_PATH.exists():
-        for card in read_cards(BULK_PATH):
-            if card.get("id") in wanted_ids:
-                bulk_info[card["id"]] = {
-                    "name": card.get("name") or "",
-                    "set": card.get("set") or "",
-                    "number": str(card.get("collector_number") or ""),
-                    "rarity": card.get("rarity") or "",
-                    "releasedAt": card.get("released_at") or "",
-                    "image": card_image(card),
-                }
-
     items: list[dict[str, Any]] = []
     for key in keys:
         sid, foil, lang = key
         crow = cr_map.get(key, {})
         hrow = hr_map.get(key, {})
-        info = bulk_info.get(sid, {})
-        name_en = crow.get("scryfallName") or hrow.get("name") or info.get("name") or ""
+        binfo = info.get(sid, {})
+        name_en = crow.get("scryfallName") or hrow.get("name") or binfo.get("name") or ""
         items.append({
             "scryfallId": sid,
             "name": name_en,
             "cn": cn_by_scryfall.get(sid, ""),
             "nameJa": crow.get("nameJa") or hrow.get("nameJa") or "",
-            "set": info.get("set") or crow.get("set") or hrow.get("set") or "",
-            "collectorNumber": info.get("number") or crow.get("collectorNumber") or hrow.get("number") or "",
+            "set": binfo.get("set") or crow.get("set") or "",
+            "collectorNumber": binfo.get("number") or crow.get("collectorNumber") or "",
             "foil": foil,
             "language": lang,
-            "image": info.get("image") or crow.get("image") or hrow.get("image") or "",
-            "rarity": info.get("rarity") or crow.get("rarity") or "",
-            "releasedAt": info.get("releasedAt") or crow.get("releasedAt") or "",
+            "image": binfo.get("image") or crow.get("image") or "",
+            "rarity": binfo.get("rarity") or crow.get("rarity") or "",
+            "releasedAt": binfo.get("releasedAt") or crow.get("releasedAt") or "",
             "isHot": bool(crow.get("isHot")),
             "displayCategory": crow.get("displayCategory") or "",
             "cardrushBuyJpy": crow.get("buyPriceJpy"),
