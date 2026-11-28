@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build a side-by-side Hareruya vs Card Rush buy price comparison.
+"""Build a multi-store (Card Rush + Hareruya) buy price comparison table.
 
-Both stores publish buy prices in JPY per exact printing and language. Card
-Rush rows are already matched to a Scryfall ID; Hareruya rows are resolved to
-the same ID through the existing ``hareruya_ck_resolutions.json.gz`` cache
-(keyed by ``name_key|set_code|finish``). We join on Scryfall ID + foil +
-language so a single card can show both stores' buy prices.
+This is a UNION, not a Card-Rush-only intersection: every Hareruya row that can
+be uniquely resolved to a Scryfall printing is included, even when Card Rush
+does not buy that card. Where both stores price the same printing + foil +
+language, both prices sit side by side.
 """
 
 from __future__ import annotations
@@ -17,12 +16,14 @@ from typing import Any
 from urllib.parse import quote_plus
 
 from build_hareruya_opportunities import SET_ALIASES, name_key
+from hareruya_bulk_prints import read_cards
 
 ROOT = Path(__file__).resolve().parents[1]
 CARDRUSH_PATH = ROOT / "cardrush_buylist_matched.json.gz"
 HARERUYA_PATH = ROOT / "hareruya_prices_light.json.gz"
 RESOLUTIONS_PATH = ROOT / "hareruya_ck_resolutions.json.gz"
 CK_PATH = ROOT / "data.json.gz"
+BULK_PATH = ROOT / ".cache" / "hareruya-scryfall" / "default.jsonl.gz"
 OUTPUT_PATH = ROOT / "cardrush_hareruya_compare.json.gz"
 
 
@@ -34,14 +35,28 @@ def hareruya_set_code(raw: str) -> str | None:
     return SET_ALIASES.get(code, code.lower())
 
 
-def resolve_hareruya(items: list[dict[str, Any]], resolutions: dict[str, Any]) -> dict[tuple[str, bool, str], int]:
-    """Map (scryfallId, foil, language) -> hareruya buy price (JPY)."""
-    out: dict[tuple[str, bool, str], int] = {}
+def card_image(card: dict[str, Any]) -> str:
+    images = card.get("image_uris") or {}
+    if not images and card.get("card_faces"):
+        faces = card["card_faces"]
+        if faces:
+            images = faces[0].get("image_uris") or {}
+    return images.get("normal") or images.get("large") or images.get("small") or ""
+
+
+def lang_of(raw: str) -> str:
+    return "JP" if raw == "日本語" else ("EN" if raw == "英語" else raw)
+
+
+def resolve_hareruya(items: list[dict[str, Any]], resolutions: dict[str, Any]) -> dict[tuple[str, bool, str], dict[str, Any]]:
+    """(scryfallId, foil, language) -> Hareruya buy price + metadata."""
+    out: dict[tuple[str, bool, str], dict[str, Any]] = {}
     for it in items:
         code = hareruya_set_code(it.get("set"))
         if not code:
             continue
-        finish = "foil" if it.get("foil") else "nonfoil"
+        foil = bool(it.get("foil"))
+        finish = "foil" if foil else "nonfoil"
         key = f"{name_key(it.get('name'))}|{code}|{finish}"
         entry = resolutions.get(key)
         if not entry or entry.get("complete") is not True:
@@ -49,15 +64,24 @@ def resolve_hareruya(items: list[dict[str, Any]], resolutions: dict[str, Any]) -
         cards = entry.get("cards") or []
         if len(cards) != 1:
             continue
-        scryfall_id = cards[0].get("id")
-        if not scryfall_id:
+        card = cards[0]
+        sid = card.get("id")
+        if not sid:
             continue
         buy = it.get("buy") or {}
         for lang in ("EN", "JP"):
             price = buy.get(lang)
             if price is None:
                 continue
-            out[(scryfall_id, bool(it.get("foil")), lang)] = (int(price), str(it.get("buyUrl") or ""))
+            out[(sid, foil, lang)] = {
+                "price": int(price),
+                "buyUrl": str(it.get("buyUrl") or ""),
+                "name": it.get("name") or "",
+                "nameJa": it.get("nameJa") or "",
+                "set": card.get("set") or code,
+                "number": str(card.get("collector_number") or ""),
+                "image": card_image(card),
+            }
     return out
 
 
@@ -66,64 +90,74 @@ def main() -> int:
     hr = json.loads(gzip.open(HARERUYA_PATH, "rt", encoding="utf-8").read())
     resolutions = json.loads(gzip.open(RESOLUTIONS_PATH, "rt", encoding="utf-8").read())
 
-    # scryfallId -> Chinese card name (from the CK snapshot).
     cn_by_scryfall: dict[str, str] = {}
     if CK_PATH.exists():
         ck = json.loads(gzip.open(CK_PATH, "rt", encoding="utf-8").read())
         for card in ck.get("cards", []):
-            sid = card.get("scryfallId")
-            cn = card.get("cn")
+            sid, cn = card.get("scryfallId"), card.get("cn")
             if sid and cn:
                 cn_by_scryfall.setdefault(sid, cn)
 
-    hareruya_prices = resolve_hareruya(hr.get("items", []), resolutions)
-
-    joined: dict[tuple[str, bool, str], dict[str, Any]] = {}
+    cr_map: dict[tuple[str, bool, str], dict[str, Any]] = {}
     for row in cr.get("items", []):
         sid = row.get("scryfallId")
-        foil = bool(row.get("foil"))
-        raw_lang = row.get("language") or ""
-        lang = "JP" if raw_lang == "日本語" else ("EN" if raw_lang == "英語" else raw_lang)
+        lang = lang_of(row.get("language") or "")
         if not sid or lang not in ("EN", "JP"):
             continue
-        key = (sid, foil, lang)
-        slot = joined.setdefault(key, {
+        cr_map[(sid, bool(row.get("foil")), lang)] = row
+
+    hr_map = resolve_hareruya(hr.get("items", []), resolutions)
+
+    keys = set(cr_map) | set(hr_map)
+    wanted_ids = {k[0] for k in keys}
+    bulk_info: dict[str, dict[str, Any]] = {}
+    if BULK_PATH.exists():
+        for card in read_cards(BULK_PATH):
+            if card.get("id") in wanted_ids:
+                bulk_info[card["id"]] = {
+                    "name": card.get("name") or "",
+                    "set": card.get("set") or "",
+                    "number": str(card.get("collector_number") or ""),
+                    "rarity": card.get("rarity") or "",
+                    "releasedAt": card.get("released_at") or "",
+                    "image": card_image(card),
+                }
+
+    items: list[dict[str, Any]] = []
+    for key in keys:
+        sid, foil, lang = key
+        crow = cr_map.get(key, {})
+        hrow = hr_map.get(key, {})
+        info = bulk_info.get(sid, {})
+        name_en = crow.get("scryfallName") or hrow.get("name") or info.get("name") or ""
+        items.append({
             "scryfallId": sid,
-            "name": row.get("name") or "",
-            "nameJa": row.get("nameJa") or "",
+            "name": name_en,
             "cn": cn_by_scryfall.get(sid, ""),
-            "set": row.get("set") or "",
-            "collectorNumber": row.get("collectorNumber") or "",
+            "nameJa": crow.get("nameJa") or hrow.get("nameJa") or "",
+            "set": info.get("set") or crow.get("set") or hrow.get("set") or "",
+            "collectorNumber": info.get("number") or crow.get("collectorNumber") or hrow.get("number") or "",
             "foil": foil,
             "language": lang,
-            "cardrushBuyJpy": row.get("buyPriceJpy"),
-            "hareruyaBuyJpy": None,
-            "image": row.get("image") or "",
-            "rarity": row.get("rarity") or "",
-            "releasedAt": row.get("releasedAt") or "",
-            "isHot": bool(row.get("isHot")),
-            "displayCategory": row.get("displayCategory") or "",
-            "cardrushUrl": "https://cardrush.media/mtg/buying_prices?name="
-                          + quote_plus(str(row.get("scryfallName") or row.get("name") or "")),
-            "hareruyaUrl": "",
+            "image": info.get("image") or crow.get("image") or hrow.get("image") or "",
+            "rarity": info.get("rarity") or crow.get("rarity") or "",
+            "releasedAt": info.get("releasedAt") or crow.get("releasedAt") or "",
+            "isHot": bool(crow.get("isHot")),
+            "displayCategory": crow.get("displayCategory") or "",
+            "cardrushBuyJpy": crow.get("buyPriceJpy"),
+            "cardrushUrl": ("https://cardrush.media/mtg/buying_prices?name=" + quote_plus(str(name_en))) if crow else "",
+            "hareruyaBuyJpy": hrow.get("price"),
+            "hareruyaUrl": hrow.get("buyUrl") or "",
         })
-        slot["cardrushBuyJpy"] = row.get("buyPriceJpy")
 
-    # Attach Hareruya prices for matching keys (also for keys Card Rush lacks).
-    for (sid, foil, lang), (price, url) in hareruya_prices.items():
-        key = (sid, foil, lang)
-        if key in joined:
-            joined[key]["hareruyaBuyJpy"] = price
-            joined[key]["hareruyaUrl"] = url
-
-    items = list(joined.values())
     items.sort(key=lambda r: (r["name"], r["set"], r["collectorNumber"], r["foil"], r["language"]))
-
     payload = {
         "meta": {
-            "source": "cardrush_buylist_matched + hareruya_prices_light",
+            "source": "cardrush_buylist_matched UNION hareruya_prices_light",
             "items": len(items),
             "withHareruya": sum(1 for r in items if r["hareruyaBuyJpy"] is not None),
+            "withCardrush": sum(1 for r in items if r["cardrushBuyJpy"] is not None),
+            "hareruyaTotal": len(hr.get("items", [])),
         },
         "items": items,
     }

@@ -14,7 +14,7 @@ const state = {
   foilOnly: false,
   withImageOnly: false,
   hotOnly: false,
-  bothOnly: true,
+  bothOnly: false,
   rareOnly: false,
   page: 1,
   results: [],
@@ -287,10 +287,15 @@ async function init() {
     state.payload = await loadGzipJson("./cardrush_hareruya_compare.json.gz");
     const meta = state.payload.meta || {};
     const items = state.payload.items || [];
-    els.itemCount.textContent = Number(meta.withHareruya || 0).toLocaleString("zh-CN");
-    els.hotCount.textContent = Number(meta.items || items.length).toLocaleString("zh-CN");
-    els.updatedAt.textContent = "Card Rush + 晴屋";
-    els.metaLine.textContent = `Card Rush 精确匹配 ${Number(meta.items || 0).toLocaleString("zh-CN")} 条，其中 ${Number(meta.withHareruya || 0).toLocaleString("zh-CN")} 条有晴屋对应买取价，可并排对比`;
+    const total = Number(meta.items || items.length);
+    const hr = Number(meta.withHareruya || 0);
+    const cr = Number(meta.withCardrush || 0);
+    const both = hr + cr - total;
+    const hrTotal = Number(meta.hareruyaTotal || 0);
+    els.itemCount.textContent = total.toLocaleString("zh-CN");
+    els.hotCount.textContent = hr.toLocaleString("zh-CN");
+    els.updatedAt.textContent = cr.toLocaleString("zh-CN");
+    els.metaLine.textContent = `两店并集 ${total.toLocaleString("zh-CN")} 条（晴屋有价 ${hr.toLocaleString("zh-CN")} + Card Rush 有价 ${cr.toLocaleString("zh-CN")}，交集 ${both.toLocaleString("zh-CN")}）｜ 晴屋全量 ${hrTotal.toLocaleString("zh-CN")} 条，其中 ${hr.toLocaleString("zh-CN")} 条可唯一解析到具体印次`;
     populateControls();
     render();
   } catch (error) {
