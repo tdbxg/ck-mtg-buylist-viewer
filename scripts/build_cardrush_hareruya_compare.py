@@ -2,16 +2,20 @@
 """Build a multi-store (Card Rush + Hareruya) buy price comparison table.
 
 This is a UNION, not a Card-Rush-only intersection. Hareruya rows are resolved
-to Scryfall printings in two passes:
+to Scryfall printings in several passes:
 
-1. Preferred: ``set(from the Hareruya tag, suffix stripped) + collector number
-   + finish`` against the Scryfall bulk. This is precise and matches the way
-   Card Rush rows are resolved.
-2. Fallback: the existing ``name_key|set|finish`` resolutions cache, accepted
-   only when it is complete and unique.
+1. ``set(from the tag, suffix stripped) + collector number + finish`` against
+   the Scryfall bulk (the precise path).
+2. Special Hareruya tag names are mapped explicitly:
+   - ``Pスタンプ_XX``  -> prerelease printing in ``p{xx}``
+   - ``PWシンボル付き再版`` -> The List (``plst``)
+   - ``大判カード``    -> the oversized printing of the card
+3. Fallback: the ``name_key|set|finish`` resolutions cache, when complete and
+   unique.
 
-Where both stores price the same printing + foil + language, both prices sit
-side by side.
+Unknown foil status (mostly JP rows) prefers the nonfoil printing, then a
+foil-only printing. Tokens/emblems are excluded. Where both stores price the
+same printing + foil + language, both prices sit side by side.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ BULK_PATH = ROOT / ".cache" / "hareruya-scryfall" / "default.jsonl.gz"
 OUTPUT_PATH = ROOT / "cardrush_hareruya_compare.json.gz"
 
 SET_RE = re.compile(r"([A-Za-z0-9]{2,6})(?:-([A-Za-z]{1,3}))?")
+P_STAMP_RE = re.compile(r"Pスタンプ_([A-Z0-9]{2,4})")
 
 
 def card_image(card: dict[str, Any]) -> str:
@@ -48,7 +53,14 @@ def card_image(card: dict[str, Any]) -> str:
 
 
 def parse_hareruya_set(raw: str) -> tuple[str | None, str]:
-    match = SET_RE.fullmatch((raw or "").strip())
+    text = (raw or "").strip()
+    if P_STAMP_RE.fullmatch(text):
+        return "p" + P_STAMP_RE.fullmatch(text).group(1).lower(), "prerelease"
+    if text == "PWシンボル付き再版":
+        return "plst", ""
+    if text == "大判カード":
+        return None, "oversized"
+    match = SET_RE.fullmatch(text)
     if not match:
         return None, ""
     base = SET_ALIASES.get(match.group(1), match.group(1).lower())
@@ -59,10 +71,27 @@ def lang_of(raw: str) -> str:
     return "JP" if raw == "日本語" else ("EN" if raw == "英語" else raw)
 
 
+def pick(candidates: list[dict[str, Any]], raw_foil: Any) -> tuple[str | None, bool | None]:
+    """Choose a unique candidate and its foil flag, or (None, None)."""
+    if raw_foil is not None:
+        want = "foil" if raw_foil else "nonfoil"
+        hits = [c for c in candidates if want in c["finishes"]]
+        return (hits[0]["id"], bool(raw_foil)) if len(hits) == 1 else (None, None)
+    # Unknown finish: prefer nonfoil, then foil-only.
+    hits = [c for c in candidates if "nonfoil" in c["finishes"]]
+    if len(hits) == 1:
+        return hits[0]["id"], False
+    hits = [c for c in candidates if "foil" in c["finishes"]]
+    if len(hits) == 1:
+        return hits[0]["id"], True
+    return None, None
+
+
 def resolve_hareruya(
     items: list[dict[str, Any]],
     resolutions: dict[str, Any],
-    bulk_by_setnum: dict[tuple[str, str], list[dict[str, Any]]],
+    by_setnum: dict[tuple[str, str], list[dict[str, Any]]],
+    by_name: dict[str, list[dict[str, Any]]],
 ) -> dict[tuple[str, bool, str], dict[str, Any]]:
     """(scryfallId, foil, language) -> Hareruya buy price + metadata."""
     out: dict[tuple[str, bool, str], dict[str, Any]] = {}
@@ -70,45 +99,43 @@ def resolve_hareruya(
         raw_name = it.get("name") or ""
         lowered = raw_name.casefold()
         if "token" in lowered or "emblem" in lowered or "トークン" in raw_name or "エンブレム" in raw_name:
-            # Tokens/emblems are not tradeable singles; their collector numbers
-            # collide with real cards, so never match them.
-            continue
-        base, treatment = parse_hareruya_set(it.get("set"))
-        if not base:
             continue
         raw_foil = it.get("foil")  # True / False / None(unknown)
-        num = number(it.get("collectorNumber"))
+        raw_set = (it.get("set") or "").strip()
         sid: str | None = None
         foil_flag: bool | None = None
-        if num:
-            cards = bulk_by_setnum.get((base, num))
-            if cards:
-                if treatment == "BF":
-                    cards = [c for c in cards if c.get("border_color") == "borderless"]
-                if len(cards) == 1:
-                    card = cards[0]
-                    finishes = card.get("finishes") or []
-                    if raw_foil is None:
-                        # Finish unknown (mostly JP rows): prefer nonfoil, fall
-                        # back to foil when the printing is foil-only.
-                        if "nonfoil" in finishes:
-                            sid, foil_flag = card.get("id"), False
-                        elif "foil" in finishes:
-                            sid, foil_flag = card.get("id"), True
-                    else:
-                        want = "foil" if raw_foil else "nonfoil"
-                        if want in finishes:
-                            sid, foil_flag = card.get("id"), bool(raw_foil)
-        if not sid:
-            # Fall back to the name-cache; for unknown finish try both.
-            for want in (["nonfoil", "foil"] if raw_foil is None else [("foil" if raw_foil else "nonfoil")]):
-                key = f"{name_key(it.get('name'))}|{base}|{want}"
-                entry = resolutions.get(key)
-                if entry and entry.get("complete") is True:
-                    cards = entry.get("cards") or []
-                    if len(cards) == 1 and want in (cards[0].get("finishes") or []):
-                        sid, foil_flag = cards[0].get("id"), (want == "foil")
-                        break
+
+        stamp = P_STAMP_RE.fullmatch(raw_set)
+        if stamp:
+            target = "p" + stamp.group(1).lower()
+            cands = [c for c in by_name.get(name_key(raw_name), [])
+                     if c["set"] == target and "prerelease" in c["promo_types"]]
+            sid, foil_flag = pick(cands, raw_foil)
+        elif raw_set == "PWシンボル付き再版":
+            cands = [c for c in by_name.get(name_key(raw_name), []) if c["set"] == "plst"]
+            sid, foil_flag = pick(cands, raw_foil)
+        elif raw_set == "大判カード":
+            cands = [c for c in by_name.get(name_key(raw_name), []) if c["oversized"]]
+            sid, foil_flag = pick(cands, raw_foil)
+        else:
+            base, treatment = parse_hareruya_set(raw_set)
+            if base:
+                num = number(it.get("collectorNumber"))
+                if num:
+                    cards = by_setnum.get((base, num))
+                    if cards:
+                        if treatment == "BF":
+                            cards = [c for c in cards if c.get("border_color") == "borderless"]
+                        sid, foil_flag = pick(cards, raw_foil)
+                if not sid:
+                    wants = ["nonfoil", "foil"] if raw_foil is None else [("foil" if raw_foil else "nonfoil")]
+                    for want in wants:
+                        entry = resolutions.get(f"{name_key(raw_name)}|{base}|{want}")
+                        if entry and entry.get("complete") is True:
+                            cards = entry.get("cards") or []
+                            if len(cards) == 1 and want in (cards[0].get("finishes") or []):
+                                sid, foil_flag = cards[0].get("id"), (want == "foil")
+                                break
         if not sid or foil_flag is None:
             continue
         buy = it.get("buy") or {}
@@ -125,15 +152,17 @@ def resolve_hareruya(
     return out
 
 
-def load_bulk() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str], list[dict[str, Any]]]]:
+def load_bulk() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str], list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
     info: dict[str, dict[str, Any]] = {}
     by_setnum: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    by_name: dict[str, list[dict[str, Any]]] = {}
     if not BULK_PATH.exists():
-        return info, by_setnum
+        return info, by_setnum, by_name
     for card in read_cards(BULK_PATH):
         sid = card.get("id")
         if not sid:
             continue
+        finishes = card.get("finishes") or []
         info[sid] = {
             "name": card.get("name") or "",
             "set": card.get("set") or "",
@@ -142,14 +171,21 @@ def load_bulk() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str], list[d
             "releasedAt": card.get("released_at") or "",
             "image": card_image(card),
         }
+        rec = {
+            "id": sid,
+            "set": card.get("set"),
+            "finishes": finishes,
+            "promo_types": card.get("promo_types") or [],
+            "oversized": bool(card.get("oversized")),
+            "border_color": card.get("border_color"),
+        }
         n = number(card.get("collector_number"))
         if card.get("set") and n:
-            by_setnum.setdefault((card["set"], n), []).append({
-                "id": sid,
-                "finishes": card.get("finishes") or [],
-                "border_color": card.get("border_color"),
-            })
-    return info, by_setnum
+            by_setnum.setdefault((card["set"], n), []).append(rec)
+        k = name_key(card.get("name"))
+        if k:
+            by_name.setdefault(k, []).append(rec)
+    return info, by_setnum, by_name
 
 
 def main() -> int:
@@ -165,7 +201,7 @@ def main() -> int:
             if sid and cn:
                 cn_by_scryfall.setdefault(sid, cn)
 
-    info, by_setnum = load_bulk()
+    info, by_setnum, by_name = load_bulk()
 
     cr_map: dict[tuple[str, bool, str], dict[str, Any]] = {}
     for row in cr.get("items", []):
@@ -175,7 +211,7 @@ def main() -> int:
             continue
         cr_map[(sid, bool(row.get("foil")), lang)] = row
 
-    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum)
+    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum, by_name)
 
     keys = set(cr_map) | set(hr_map)
     items: list[dict[str, Any]] = []
