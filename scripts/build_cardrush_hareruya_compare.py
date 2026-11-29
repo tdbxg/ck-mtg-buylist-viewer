@@ -76,33 +76,47 @@ def resolve_hareruya(
         base, treatment = parse_hareruya_set(it.get("set"))
         if not base:
             continue
-        foil = bool(it.get("foil"))
-        finish = "foil" if foil else "nonfoil"
-        sid: str | None = None
+        raw_foil = it.get("foil")  # True / False / None(unknown)
         num = number(it.get("collectorNumber"))
+        sid: str | None = None
+        foil_flag: bool | None = None
         if num:
             cards = bulk_by_setnum.get((base, num))
             if cards:
-                hits = [c for c in cards if finish in (c.get("finishes") or [])]
                 if treatment == "BF":
-                    hits = [c for c in hits if c.get("border_color") == "borderless"]
-                if len(hits) == 1:
-                    sid = hits[0].get("id")
-        if not sid:
-            key = f"{name_key(it.get('name'))}|{base}|{finish}"
-            entry = resolutions.get(key)
-            if entry and entry.get("complete") is True:
-                cards = entry.get("cards") or []
+                    cards = [c for c in cards if c.get("border_color") == "borderless"]
                 if len(cards) == 1:
-                    sid = cards[0].get("id")
+                    card = cards[0]
+                    finishes = card.get("finishes") or []
+                    if raw_foil is None:
+                        # Finish unknown (mostly JP rows): prefer nonfoil, fall
+                        # back to foil when the printing is foil-only.
+                        if "nonfoil" in finishes:
+                            sid, foil_flag = card.get("id"), False
+                        elif "foil" in finishes:
+                            sid, foil_flag = card.get("id"), True
+                    else:
+                        want = "foil" if raw_foil else "nonfoil"
+                        if want in finishes:
+                            sid, foil_flag = card.get("id"), bool(raw_foil)
         if not sid:
+            # Fall back to the name-cache; for unknown finish try both.
+            for want in (["nonfoil", "foil"] if raw_foil is None else [("foil" if raw_foil else "nonfoil")]):
+                key = f"{name_key(it.get('name'))}|{base}|{want}"
+                entry = resolutions.get(key)
+                if entry and entry.get("complete") is True:
+                    cards = entry.get("cards") or []
+                    if len(cards) == 1 and want in (cards[0].get("finishes") or []):
+                        sid, foil_flag = cards[0].get("id"), (want == "foil")
+                        break
+        if not sid or foil_flag is None:
             continue
         buy = it.get("buy") or {}
         for lang in ("EN", "JP"):
             price = buy.get(lang)
             if price is None:
                 continue
-            out[(sid, foil, lang)] = {
+            out[(sid, foil_flag, lang)] = {
                 "price": int(price),
                 "buyUrl": str(it.get("buyUrl") or ""),
                 "name": it.get("name") or "",
