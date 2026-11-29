@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-11-29T03:25:45+00:00",
-    "lastNewPostAt": "2026-11-29T03:25:45+00:00",
-    "lastSuccessfulAt": "2026-11-29T03:25:45+00:00",
+    "lastCheckedAt": "2026-11-29T12:42:39+00:00",
+    "lastNewPostAt": "2026-11-29T12:42:39+00:00",
+    "lastSuccessfulAt": "2026-11-29T12:42:39+00:00",
     "status": "ok",
-    "newItems": 2,
-    "items": 106,
+    "newItems": 3,
+    "items": 109,
     "accounts": 1,
-    "latestPublishedAt": "2026-11-29T02:30:00+00:00",
+    "latestPublishedAt": "2026-11-29T06:00:02+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-11-29T03:25:45+00:00",
+        "checkedAt": "2026-11-29T12:42:39+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,39 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2126919092141441321",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2126919092141441321",
+      "publishedAt": "2026-11-29T06:00:02+00:00",
+      "collectedAt": "2026-11-29T12:42:39+00:00",
+      "text": "【買取情報】\nネット買取では『モダン』で話題のカードたちを\n絶賛買取中です‼️\n\n✨【JP】(233)《ウギンの迷宮/Ugin's Labyrinth》[MH3] 土地R　2,500円✨\n✨【JP】(011)《コジレックの命令/Kozilek's Command》[MH3] 無R　2,200円✨\n✨【JP】《血の長の刃/Blade of the Bloodchief》[ZEN] 茶R https://t.co/cAsvWVNo8k",
+      "images": [
+        "https://pbs.twimg.com/media/HYRD9GWbgAALae2.jpg",
+        "https://pbs.twimg.com/media/HYRD9-bbEAA6Gzb.jpg",
+        "https://pbs.twimg.com/media/HYRD_PTbcAAbr92.jpg",
+        "https://pbs.twimg.com/media/HYREA2MacAAg65h.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2126881333859275096",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2126881333859275096",
+      "publishedAt": "2026-11-29T03:30:00+00:00",
+      "collectedAt": "2026-11-29T12:42:39+00:00",
+      "text": "【買取情報】\n🏝️デュアルランド 買取中🏝️\n\n💧💀《Underground Sea》200,000円買取\n💧🔥《Volcanic Island》160,000円買取\n💧🌞《Tundra》100,000円買取\n💧🌳《Tropical Island》85,000円買取\n\n専門スタッフが1枚1枚丁寧に査定します🔍\n全店舗＆ネット買取でも同額で買取中です！🙋 https://t.co/V5cs8Wm25V",
+      "images": [
+        "https://pbs.twimg.com/media/HYQShETbsAEI0RC.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2126866235816370227",
       "account": "hareruya_mtg",
@@ -47,6 +80,22 @@
       "text": "【買取情報】\n✨コマンダー買取中！✨\n\n《偏向はたき》 7,000円買取\n《水辺の学舎、水面院》 6,000円買取\n《マダラの鉤爪門》 6,000円買取\n《マナ吸収》 4,000円買取\n\nスリーブ付きで持込OK🙆‍♀️\n仕分け不要＆全店同額買取です✨\n大会参加のついでにお気軽にお持ち込みを✨ https://t.co/XZeqpNNb78",
       "images": [
         "https://pbs.twimg.com/media/HYQTzlmakAAVjjb.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2126556701017186550",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2126556701017186550",
+      "publishedAt": "2026-11-28T06:00:01+00:00",
+      "collectedAt": "2026-11-29T12:42:39+00:00",
+      "text": "【買取情報】\nネット買取の「えらんで買取」を使えば\nなんと最速で到着から翌銀行営業日にお振込みも可能❗\n\nスピーディーな査定で迅速に査定結果をお伝えします✉️💨\n\nえらんで買取の詳細はこちらから→https://t.co/b359mGP6Gc https://t.co/FsKjJ4ByXq",
+      "images": [
+        "https://pbs.twimg.com/media/HYLgKUua8AAut07.jpg",
+        "https://pbs.twimg.com/media/HYLgLIxaQAAUZaI.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
