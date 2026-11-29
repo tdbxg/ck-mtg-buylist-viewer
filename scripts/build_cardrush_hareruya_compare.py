@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CARDRUSH_PATH = ROOT / "cardrush_buylist_matched.json.gz"
 HARERUYA_PATH = ROOT / "hareruya_prices_light.json.gz"
 RESOLUTIONS_PATH = ROOT / "hareruya_ck_resolutions.json.gz"
+HARERUYA_SKUS_PATH = ROOT / "hareruya_skus.json.gz"
 CK_PATH = ROOT / "data.json.gz"
 BULK_PATH = ROOT / ".cache" / "hareruya-scryfall" / "default.jsonl.gz"
 OUTPUT_PATH = ROOT / "cardrush_hareruya_compare.json.gz"
@@ -92,6 +93,7 @@ def resolve_hareruya(
     resolutions: dict[str, Any],
     by_setnum: dict[tuple[str, str], list[dict[str, Any]]],
     by_name: dict[str, list[dict[str, Any]]],
+    skus: dict[str, Any],
 ) -> dict[tuple[str, bool, str], dict[str, Any]]:
     """(scryfallId, foil, language) -> Hareruya buy price + metadata."""
     out: dict[tuple[str, bool, str], dict[str, Any]] = {}
@@ -119,8 +121,13 @@ def resolve_hareruya(
             sid, foil_flag = pick(cands, raw_foil)
         else:
             base, treatment = parse_hareruya_set(raw_set)
+            num = number(it.get("collectorNumber"))
+            sku = skus.get(str(it.get("productId")))
+            if not num and sku and sku.get("number"):
+                sku_set = SET_ALIASES.get(sku.get("set", ""), str(sku.get("set", "")).lower())
+                base = sku_set or base
+                num = number(sku.get("number"))
             if base:
-                num = number(it.get("collectorNumber"))
                 if num:
                     cards = by_setnum.get((base, num))
                     if cards:
@@ -211,7 +218,10 @@ def main() -> int:
             continue
         cr_map[(sid, bool(row.get("foil")), lang)] = row
 
-    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum, by_name)
+    skus: dict[str, Any] = {}
+    if HARERUYA_SKUS_PATH.exists():
+        skus = json.loads(gzip.open(HARERUYA_SKUS_PATH, "rt", encoding="utf-8").read())
+    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum, by_name, skus)
 
     keys = set(cr_map) | set(hr_map)
     items: list[dict[str, Any]] = []
