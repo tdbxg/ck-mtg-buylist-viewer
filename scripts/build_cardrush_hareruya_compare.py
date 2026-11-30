@@ -125,9 +125,14 @@ def resolve_hareruya(
             sku = skus.get(str(it.get("productId")))
             if not num and sku and sku.get("number"):
                 sku_set = SET_ALIASES.get(sku.get("set", ""), str(sku.get("set", "")).lower())
-                base = sku_set or base
-                num = number(sku.get("number"))
-            if base:
+                sku_num = number(sku.get("number"))
+                cands = list(by_setnum.get((sku_set, sku_num)) or [])
+                if sku.get("foil"):
+                    # Old-set foils carry a star suffix on the collector number.
+                    cands += list(by_setnum.get((sku_set, sku_num + "★")) or [])
+                if cands:
+                    sid, foil_flag = pick(cands, raw_foil if raw_foil is not None else sku.get("foil"))
+            if not sid and base:
                 if num:
                     cards = by_setnum.get((base, num))
                     if cards:
