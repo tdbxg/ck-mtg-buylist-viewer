@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-11-30T02:49:50+00:00",
-    "lastNewPostAt": "2026-11-29T12:42:39+00:00",
-    "lastSuccessfulAt": "2026-11-30T02:49:50+00:00",
+    "lastCheckedAt": "2026-11-30T13:36:12+00:00",
+    "lastNewPostAt": "2026-11-30T13:36:12+00:00",
+    "lastSuccessfulAt": "2026-11-30T13:36:12+00:00",
     "status": "ok",
-    "newItems": 0,
-    "items": 109,
+    "newItems": 1,
+    "items": 110,
     "accounts": 1,
-    "latestPublishedAt": "2026-11-29T06:00:02+00:00",
+    "latestPublishedAt": "2026-11-30T05:00:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-11-30T02:49:50+00:00",
+        "checkedAt": "2026-11-30T13:36:12+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,24 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2127266371486863866",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2127266371486863866",
+      "publishedAt": "2026-11-30T05:00:00+00:00",
+      "collectedAt": "2026-11-30T13:36:12+00:00",
+      "text": "【買取情報】\nネット買取では\nEternal Weekend Asia 2026で活躍していたカードたちを\n絶賛買取中です‼️\n\n✨【JP】(110)《月影》[ECL] 黒R　6,000円✨\n✨【JP】(061)《マネドリ》[BLB] 青R　1,500円✨\n✨【JP】(202)《甦る死滅都市、ホガーク》[MH1] 金R　800円✨\n※11月30日14時時点 https://t.co/7z1Afxinv3",
+      "images": [
+        "https://pbs.twimg.com/media/HYV0W-vbwAA7bZA.jpg",
+        "https://pbs.twimg.com/media/HYV0YA5bcAAtZxL.jpg",
+        "https://pbs.twimg.com/media/HYV0Y3iaoAAklQp.jpg",
+        "https://pbs.twimg.com/media/HYV0Z5YawAArhjn.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2126919092141441321",
       "account": "hareruya_mtg",
