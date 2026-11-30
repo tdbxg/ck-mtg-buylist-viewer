@@ -68,8 +68,36 @@ def parse_hareruya_set(raw: str) -> tuple[str | None, str]:
     return base, (match.group(2) or "")
 
 
+SKU_SET_MAP = {
+    "CMA17": "cma",
+    "Summer": "sum",
+}
+PRE_SET_RE = re.compile(r"PRE([A-Z0-9]{2,4})")
+
+
+def sku_set_code(raw: str) -> tuple[str, bool]:
+    """Map a Hareruya SKU set code to (scryfall_set, is_prerelease)."""
+    if raw in SKU_SET_MAP:
+        return SKU_SET_MAP[raw], False
+    m = PRE_SET_RE.fullmatch(raw)
+    if m:
+        return "p" + m.group(1).lower(), True
+    return SET_ALIASES.get(raw, raw.lower()), False
+
+
 def lang_of(raw: str) -> str:
     return "JP" if raw == "日本語" else ("EN" if raw == "英語" else raw)
+
+
+def english_name(nm: str) -> str:
+    """Extract the English card name from Hareruya's wrapped formats."""
+    m = re.search(r"《([^》]+)》", nm)
+    if m:
+        inner = m.group(1)
+        if "/" in inner:
+            return inner.split("/", 1)[1]
+        return inner
+    return nm
 
 
 def pick(candidates: list[dict[str, Any]], raw_foil: Any) -> tuple[str | None, bool | None]:
@@ -94,6 +122,7 @@ def resolve_hareruya(
     by_setnum: dict[tuple[str, str], list[dict[str, Any]]],
     by_name: dict[str, list[dict[str, Any]]],
     skus: dict[str, Any],
+    info: dict[str, dict[str, Any]],
 ) -> dict[tuple[str, bool, str], dict[str, Any]]:
     """(scryfallId, foil, language) -> Hareruya buy price + metadata."""
     out: dict[tuple[str, bool, str], dict[str, Any]] = {}
@@ -124,14 +153,27 @@ def resolve_hareruya(
             num = number(it.get("collectorNumber"))
             sku = skus.get(str(it.get("productId")))
             if not num and sku and sku.get("number"):
-                sku_set = SET_ALIASES.get(sku.get("set", ""), str(sku.get("set", "")).lower())
-                sku_num = number(sku.get("number"))
-                cands = list(by_setnum.get((sku_set, sku_num)) or [])
-                if sku.get("foil"):
-                    # Old-set foils carry a star suffix on the collector number.
-                    cands += list(by_setnum.get((sku_set, sku_num + "★")) or [])
-                if cands:
-                    sid, foil_flag = pick(cands, raw_foil if raw_foil is not None else sku.get("foil"))
+                sku_set, pre = sku_set_code(sku.get("set", ""))
+                if pre:
+                    # Prerelease: match by name in the promo set.
+                    cands = [c for c in by_name.get(name_key(raw_name), [])
+                             if c["set"] == sku_set and "prerelease" in c["promo_types"]]
+                    if cands:
+                        sid, foil_flag = pick(cands, raw_foil if raw_foil is not None else sku.get("foil"))
+                else:
+                    sku_num = number(sku.get("number"))
+                    cands = list(by_setnum.get((sku_set, sku_num)) or [])
+                    if sku.get("foil"):
+                        # Old-set foils carry a star suffix on the collector number.
+                        cands += list(by_setnum.get((sku_set, sku_num + "★")) or [])
+                    if cands:
+                        sid, foil_flag = pick(cands, raw_foil if raw_foil is not None else sku.get("foil"))
+                        # Old sets use a different numbering than Scryfall; reject
+                        # a number that resolves to a different card name.
+                        if sid:
+                            matched = info.get(sid, {}).get("name", "")
+                            if matched and name_key(matched) != name_key(english_name(raw_name)):
+                                sid, foil_flag = None, None
             if not sid and base:
                 if num:
                     cards = by_setnum.get((base, num))
@@ -226,7 +268,7 @@ def main() -> int:
     skus: dict[str, Any] = {}
     if HARERUYA_SKUS_PATH.exists():
         skus = json.loads(gzip.open(HARERUYA_SKUS_PATH, "rt", encoding="utf-8").read())
-    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum, by_name, skus)
+    hr_map = resolve_hareruya(hr.get("items", []), resolutions, by_setnum, by_name, skus, info)
 
     keys = set(cr_map) | set(hr_map)
     items: list[dict[str, Any]] = []
