@@ -123,7 +123,7 @@ function filterRows() {
   const query = normalize(state.query);
   const version = normalize(state.printQuery);
   state.results = (state.payload?.items || []).filter((row) => {
-    if (query && !normalize([row.name, row.nameJa].join(" ")).includes(query)) return false;
+    if (query && !normalize([row.name, row.nameJa, row.cn].join(" ")).includes(query)) return false;
     if (version) {
       const key = normalize([row.set, row.collectorNumber, row.scryfallId, row.packCode].join(" "));
       if (!key.includes(version)) return false;

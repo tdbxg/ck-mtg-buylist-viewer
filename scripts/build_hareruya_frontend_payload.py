@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRICES_PATH = ROOT / "hareruya_prices.json"
 FAST_PATH = ROOT / "hareruya_prices_fast.json.gz"
 LIGHT_PATH = ROOT / "hareruya_prices_light.json.gz"
+CN_PATH = ROOT / "hareruya_cn.json.gz"
 
 # Fields the query page reads. Everything else (identityEvidence, variation,
 # capture bookkeeping) stays only in the authoritative snapshot.
@@ -35,6 +36,7 @@ LIGHT_FIELDS = (
     "language",
     "name",
     "nameJa",
+    "cn",
     "set",
     "collectorNumber",
     "image",
@@ -66,6 +68,12 @@ def build(snapshot_path: Path = PRICES_PATH) -> dict[str, Any]:
     snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
     items: list[dict[str, Any]] = snapshot.get("items", [])
     meta: dict[str, Any] = dict(snapshot.get("meta", {}))
+
+    cn_by_pid: dict[str, str] = {}
+    if CN_PATH.exists():
+        cn_by_pid = json.loads(gzip.open(CN_PATH, "rt", encoding="utf-8").read())
+    for row in items:
+        row["cn"] = cn_by_pid.get(str(row.get("productId") or ""), "")
 
     fresh_items = [trim_item(row) for row in items if not row.get("stale")]
     light_items = [trim_item(row) for row in items]

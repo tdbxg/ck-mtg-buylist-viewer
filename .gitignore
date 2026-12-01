@@ -1,3 +1,4 @@
 .cache/hareruya-scryfall/
 hareruya_skus.checkpoint.json
 hareruya_sales.checkpoint.json
+hareruya_sales.json.gz

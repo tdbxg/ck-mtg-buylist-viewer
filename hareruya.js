@@ -125,7 +125,7 @@ function versionMarker(row) {
 }
 
 function rowSearch(row) {
-  return normalize([displayedName(row), displayedJapaneseName(row), row.name, row.nameJa].join(" "));
+  return normalize([displayedName(row), displayedJapaneseName(row), row.name, row.nameJa, row.cn].join(" "));
 }
 
 function printSearch(row) {

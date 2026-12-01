@@ -80,6 +80,10 @@ jobs:
         if: always()
         continue-on-error: true
         run: python scripts/build_hareruya_opportunities.py
+      - name: Resolve Chinese names for Hareruya rows
+        id: cn
+        if: always()
+        run: python scripts/add_hareruya_cn.py
       - name: Build compact front-end payloads
         id: frontend
         if: always()
