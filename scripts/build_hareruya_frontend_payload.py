@@ -40,6 +40,7 @@ LIGHT_FIELDS = (
     "image",
     "buy",
     "sale",
+    "stock",
     "buyCapturedAt",
     "capturedAt",
     "saleCapturedAt",
