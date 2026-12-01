@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-11-30T13:36:12+00:00",
-    "lastNewPostAt": "2026-11-30T13:36:12+00:00",
-    "lastSuccessfulAt": "2026-11-30T13:36:12+00:00",
+    "lastCheckedAt": "2026-12-01T04:22:28+00:00",
+    "lastNewPostAt": "2026-12-01T04:22:28+00:00",
+    "lastSuccessfulAt": "2026-12-01T04:22:28+00:00",
     "status": "ok",
-    "newItems": 1,
-    "items": 110,
+    "newItems": 2,
+    "items": 112,
     "accounts": 1,
-    "latestPublishedAt": "2026-11-30T05:00:00+00:00",
+    "latestPublishedAt": "2026-12-01T03:00:03+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-11-30T13:36:12+00:00",
+        "checkedAt": "2026-12-01T04:22:28+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,36 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2127598574355521800",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2127598574355521800",
+      "publishedAt": "2026-12-01T03:00:03+00:00",
+      "collectedAt": "2026-12-01T04:22:28+00:00",
+      "text": "【買取情報】\n✨ゲームチェンジャー買取中!!✨\n\n《セラの聖域》 35,000円買取\n《金属モックス》 12,000円買取\n《古えの墳墓》 12,000円買取\n《激情の後見》 7,000円買取\n\nスリーブ抜き・仕分け不要で全店同額買取🙌\n査定の待ち時間は大会参加可能‼️ https://t.co/mUPDhoCXxa",
+      "images": [
+        "https://pbs.twimg.com/media/HYahH_3bkAAMpGy.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2127591013094981882",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2127591013094981882",
+      "publishedAt": "2026-12-01T02:30:00+00:00",
+      "collectedAt": "2026-12-01T04:22:28+00:00",
+      "text": "【買取情報】\n✨レガシー買取中!!✨\n\n《無のロッド》 15,000円買取\n《古えの墳墓》 15,000円買取\n《意志の力》 11,000円買取\n《浅すぎる墓穴》 10,000円買取\n\nスリーブのまま持込OK🙌\n全店同額買取‼️査定中は無料プレイスペースへ✨ https://t.co/4VfA2A4aVH",
+      "images": [
+        "https://pbs.twimg.com/media/HYagac8aAAAN2eW.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2127266371486863866",
       "account": "hareruya_mtg",
