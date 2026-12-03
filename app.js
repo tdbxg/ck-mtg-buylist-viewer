@@ -580,8 +580,9 @@ function renderCard(row) {
 
   h2.textContent = row.name;
   if (row.image) {
-    img.src = row.image;
     img.alt = row.cn ? `${row.cn} / ${row.name}` : row.name;
+    if (window.CardImages) CardImages.attach(img, row.image);
+    else img.src = row.image;
   } else {
     img.remove();
     imgBox.classList.add("empty");
