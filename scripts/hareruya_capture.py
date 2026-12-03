@@ -202,6 +202,8 @@ def annotate(payload, at):
         "freshItems": sum(not r["stale"] for r in rows), "staleItems": sum(r["stale"] for r in rows),
         "errorItems": sum(bool(r.get("captureError")) for r in rows),
         "verifiedRetailItems": sum(bool(r.get("retailVerified")) for r in rows),
+        "retailQuotedItems": sum(bool(r.get("sale", {}).get(r.get("language"))) for r in rows),
+        "retailMissingItems": sum(not r.get("sale", {}).get(r.get("language")) for r in rows),
         "staleAfterHours": 24,
     })
     return payload

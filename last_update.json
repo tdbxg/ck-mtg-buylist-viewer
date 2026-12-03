@@ -7,7 +7,7 @@
   "cards": 155411,
   "sealed": 1342,
   "missingCn": 103,
-  "missingImage": 989,
+  "missingImage": 626,
   "updateMode": "github-actions-static",
   "scryfallMarketMatchedUsd": 150541,
   "scryfallMarketMatchedEur": 150323,
@@ -19,5 +19,8 @@
   "scryfallMarketStatus": "fresh",
   "sealedImagesCached": 1333,
   "sealedImagesFetched": 9,
-  "sealedImagesMissing": 0
+  "sealedImagesMissing": 0,
+  "missingPrintsRecovered": 363,
+  "printIdentityRepairedAt": "2026-12-03T16:08:40+00:00",
+  "printIdentityBulkUpdatedAt": "2026-12-03T10:06:53.500+00:00"
 }

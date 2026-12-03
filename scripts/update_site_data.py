@@ -985,7 +985,92 @@ def previous_market_refs(previous: dict) -> dict[str, dict]:
     return refs
 
 
+class MissingPrintRecovery:
+    """Resolve absent CK UUIDs only through unique, exact official prints.
+
+    CK SKUs alone are not set identities. An existing UUID-backed row must
+    establish an unambiguous edition-to-set relationship before a SKU's set
+    and number can be used. A known UUID is never replaced by this path.
+    """
+    def __init__(self, rows):
+        editions = {}
+        for row in rows:
+            if row.get('scryfallId') and row.get('scryfallSet') and row.get('edition'):
+                editions.setdefault(row['edition'], set()).add(row['scryfallSet'].lower())
+        self.pending, self.matches = {}, {}
+        for row in rows:
+            if row.get('scryfallId'):
+                continue
+            sku = re.fullmatch(r'([A-Za-z0-9]+)-(\d+[A-Za-z★*]*)', str(row.get('sku') or ''))
+            if not sku or editions.get(row.get('edition')) != {sku[1].lower()}:
+                continue
+            number = self.number(sku[2])
+            if row.get('collectorNumber') and self.number(row['collectorNumber']) != number:
+                continue
+            # A numeric CK variation is additional identity evidence, not a
+            # permission to substitute another art or printing.
+            variation = str(row.get('variation') or '')
+            if variation.isdigit() and self.number(variation) != number:
+                continue
+            key = (sku[1].lower(), number, normalize_name(row.get('ckName') or row.get('name')), bool(row.get('foil')))
+            self.pending.setdefault(key, []).append(row)
+
+    @staticmethod
+    def number(value):
+        return re.sub(r'^0+(?=\d)', '', str(value)).casefold()
+
+    def consider(self, card):
+        if card.get('lang') != 'en' or not card.get('id'):
+            return False
+        matched = False
+        for foil, finish in ((False, 'nonfoil'), (True, 'foil')):
+            key = (card.get('set'), self.number(card.get('collector_number', '')), normalize_name(card.get('name')), foil)
+            if key in self.pending and finish in card.get('finishes', []):
+                self.matches.setdefault(key, {})[card['id']] = compact_scryfall_card(card)
+                matched = True
+        return matched
+
+    def apply(self, payload):
+        recovered = 0
+        for key, candidates in self.matches.items():
+            if len(candidates) != 1:
+                continue
+            exact = next(iter(candidates.values()))
+            for row in self.pending[key]:
+                row.update(scryfallId=exact['id'], scryfallSet=exact['set'], scryfallSetName=exact['setName'],
+                           collectorNumber=exact['collectorNumber'], scryfallUrl=exact['scryfallUri'],
+                           image=exact['image'], releasedAt=exact['releasedAt'], rarity=exact['rarity'],
+                           finishes=exact['finishes'], promoTypes=exact['promoTypes'], reserved=exact['reserved'],
+                           legalities=exact['legalities'], flavorName=exact['flavorName'])
+                row['printIdentitySource'] = 'CK edition + SKU number + exact English Scryfall bulk print'
+                row['search'] = (row.get('search') or '') + normalize_name(' '.join(
+                    [exact['set'], exact['setName'], exact['collectorNumber']]))
+                recovered += 1
+        payload.setdefault('meta', {})['missingPrintsRecovered'] = recovered
+        payload['meta']['missingImage'] = sum(not row.get('image') for row in payload.get('cards', []))
+        return recovered
+
+
+def restore_recovered_prints(payload, previous):
+    """Keep proven print identities if a later CK feed still omits its UUID."""
+    def key(row):
+        return (row.get('sku'), row.get('edition'),
+                normalize_name(row.get('ckName') or row.get('name')), bool(row.get('foil')))
+    verified = {key(row): row for row in previous.get('cards', [])
+                if row.get('printIdentitySource') and row.get('scryfallId') and row.get('sku')}
+    fields = ('scryfallId', 'scryfallSet', 'scryfallSetName', 'collectorNumber', 'scryfallUrl',
+              'image', 'releasedAt', 'rarity', 'finishes', 'promoTypes', 'reserved',
+              'legalities', 'flavorName', 'printIdentitySource')
+    for row in payload.get('cards', []):
+        old = verified.get(key(row))
+        if not row.get('scryfallId') and old:
+            row.update({field: old.get(field) for field in fields})
+            row['search'] = (row.get('search') or '') + normalize_name(' '.join(
+                [old.get('scryfallSet') or '', old.get('scryfallSetName') or '', old.get('collectorNumber') or '']))
+
+
 def enrich_market_reference(payload: dict, previous: dict | None = None) -> dict:
+    restore_recovered_prints(payload, previous or {})
     if os.environ.get("CK_SKIP_MARKET_BULK") == "1":
         refs = previous_market_refs(previous or {})
         restored_usd = 0
@@ -1011,8 +1096,9 @@ def enrich_market_reference(payload: dict, previous: dict | None = None) -> dict
         return payload
 
     cards = payload.get("cards", [])
+    recovery = MissingPrintRecovery(cards)
     wanted_ids = {row.get("scryfallId") for row in cards if row.get("scryfallId")}
-    if not wanted_ids:
+    if not wanted_ids and not recovery.pending:
         return payload
 
     print("Fetching Scryfall bulk market reference prices...")
@@ -1020,7 +1106,8 @@ def enrich_market_reference(payload: dict, previous: dict | None = None) -> dict
     source_meta: dict = {}
     for card in scryfall_bulk_cards(source_meta):
         sid = card.get("id") or ""
-        if sid not in wanted_ids:
+        candidate = recovery.consider(card)
+        if sid not in wanted_ids and not candidate:
             continue
         prices = card.get("prices") or {}
         purchases = card.get("purchase_uris") or {}
@@ -1038,6 +1125,7 @@ def enrich_market_reference(payload: dict, previous: dict | None = None) -> dict
         if sid:
             refs[f"id:{sid}"] = rec
 
+    recovery.apply(payload)
     matched_usd = 0
     matched_eur = 0
     for row in cards:

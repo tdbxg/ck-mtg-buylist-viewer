@@ -100,6 +100,7 @@ function buyPrice(row) {
 }
 
 function salePrice(row, condition) {
+  if (row.retailVerified === false) return null;
   return row.sale?.[row.language]?.[condition] ?? null;
 }
 
@@ -400,6 +401,9 @@ function renderCard(row) {
   const name = displayedName(row);
   const japaneseName = displayedJapaneseName(row);
   const stale = !isFresh(row);
+  const saleTime = Date.parse(row.saleCapturedAt || "");
+  const saleStale = row.retailVerified === false || !Number.isFinite(saleTime) || Date.now() - saleTime > 86400000;
+  const saleStatus = row.retailVerified === false ? "售价版本待核实" : row.saleCaptureError ? "售价采集失败，保留上次报价" : salePrice(row, "NM") == null ? "售价待补采，不代表没有售价" : saleStale ? "历史售价，待重新核价" : "24小时内已核对售价";
   if (stale) node.classList.add("stale-card");
   node.dataset.key = rowKey(row);
   node.querySelector("h2").textContent = name;
@@ -423,13 +427,14 @@ function renderCard(row) {
     <div>回收核价：${escapeHtml(timeLabel(row.buyCapturedAt || row.capturedAt))}</div>
     <div class="freshness ${isFresh(row) ? "fresh" : "stale"}">${row.captureError ? "本次核价失败，显示上次价格" : isFresh(row) ? "24小时内已核价" : "历史报价，待重新核价"}${row.foil ? " · 闪卡" : ""}</div>
     ${row.saleCapturedAt ? `<div>售价核价：${escapeHtml(timeLabel(row.saleCapturedAt))}</div>` : ""}
+    <div>${saleStatus}${row.saleStock?.[row.language]?.NM === 0 ? " · NM 暂无库存" : ""}</div>
   `;
   node.querySelector(".prices").innerHTML = [
     priceBlock("晴屋收购", buyPrice(row), "", stale),
-    priceBlock("晴屋售价 NM", salePrice(row, "NM"), "retail", stale),
-    priceBlock("晴屋售价 SP", salePrice(row, "SP"), "", stale),
-    priceBlock("晴屋售价 MP", salePrice(row, "MP"), "", stale),
-    priceBlock("晴屋售价 HP", salePrice(row, "HP"), "", stale),
+    priceBlock("晴屋售价 NM", salePrice(row, "NM"), "retail", saleStale),
+    priceBlock("晴屋售价 SP", salePrice(row, "SP"), "", saleStale),
+    priceBlock("晴屋售价 MP", salePrice(row, "MP"), "", saleStale),
+    priceBlock("晴屋售价 HP", salePrice(row, "HP"), "", saleStale),
     ratioBlock(row),
   ].join("");
   node.querySelector(".links").innerHTML = `${row.saleUrl ? `<a href="${escapeHtml(row.saleUrl)}" target="_blank" rel="noreferrer">晴屋售价页</a>` : ""}${row.buyUrl ? `<a href="${escapeHtml(row.buyUrl)}" target="_blank" rel="noreferrer">晴屋收购页</a>` : ""}`;
@@ -588,9 +593,10 @@ function applyPayload() {
   els.jpyRate.textContent = meta.jpyCny ? Number(meta.jpyCny).toFixed(4) : "-";
   els.updatedAt.textContent = timeLabel(meta.lastSuccessfulAt || meta.generatedAt);
   const verifiedRetail = Number(meta.verifiedRetailItems || 0).toLocaleString("zh-CN");
+  const missingRetail = Number(meta.retailMissingItems || 0).toLocaleString("zh-CN");
   const { fresh, stale } = quoteCounts();
   const interval = Number(meta.refreshIntervalMinutes || 30);
-  els.metaLine.textContent = `24小时内核价 ${fresh.toLocaleString("zh-CN")} 条 ｜ 历史报价 ${stale.toLocaleString("zh-CN")} 条 ｜ 已验证品相售价 ${verifiedRetail} 条 ｜ 采集计划每${interval}分钟${meta.failures?.length ? ` ｜ ${meta.failures.length} 项采集失败` : ""}`;
+  els.metaLine.textContent = `24小时内核价 ${fresh.toLocaleString("zh-CN")} 条 ｜ 历史报价 ${stale.toLocaleString("zh-CN")} 条 ｜ 已验证品相售价 ${verifiedRetail} 条${meta.retailMissingItems != null ? ` ｜ 售价待补采 ${missingRetail} 条` : ""} ｜ 采集计划每${interval}分钟${meta.failures?.length ? ` ｜ ${meta.failures.length} 项采集失败` : ""}`;
   const lastSuccess = Date.parse(meta.lastSuccessfulAt || meta.generatedAt || "");
   if (!Number.isFinite(lastSuccess) || Date.now() - lastSuccess >= 86400000) els.metaLine.textContent += " ｜ 采集数据已超过24小时，历史价格仅供参考";
   if (state.refreshError) els.metaLine.textContent += ` ｜ 更新失败，显示上次保存的报价：${state.refreshError}`;

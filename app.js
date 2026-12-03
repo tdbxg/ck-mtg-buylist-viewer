@@ -342,6 +342,7 @@ function expandPackedData(payload) {
 }
 
 function populateEditions() {
+  const current = els.editionSelect.value;
   const frag = document.createDocumentFragment();
   const first = document.createElement("option");
   first.value = "";
@@ -355,6 +356,7 @@ function populateEditions() {
     frag.appendChild(option);
   }
   els.editionSelect.replaceChildren(frag);
+  els.editionSelect.value = current;
   renderEditionFinder();
 }
 
@@ -453,6 +455,7 @@ function getSets() {
 }
 
 function populateSets() {
+  const current = els.setSelect.value;
   const frag = document.createDocumentFragment();
   const first = document.createElement("option");
   first.value = "";
@@ -465,6 +468,7 @@ function populateSets() {
     frag.appendChild(option);
   }
   els.setSelect.replaceChildren(frag);
+  els.setSelect.value = current;
   populateSetYears();
   renderSetFinder();
 }
@@ -922,6 +926,7 @@ function bindEvents() {
     state.page = 1;
     readControls();
     render();
+    ensureCompleteSearch();
   });
   els.triggerBuylistUpdateButton.addEventListener("click", () => {
     window.open(BUYLIST_WORKFLOW_URL, "_blank", "noopener,noreferrer");
@@ -994,6 +999,7 @@ function bindEvents() {
     state.page = 1;
     readControls();
     render();
+    ensureCompleteSearch();
   });
   els.editionFinderInput.addEventListener("input", renderEditionFinder);
   els.editionFinderResults.addEventListener("click", (event) => {
@@ -1004,6 +1010,7 @@ function bindEvents() {
     state.page = 1;
     readControls();
     render();
+    ensureCompleteSearch();
   });
   els.sortSelect.addEventListener("change", () => {
     if ((els.sortSelect.value === "euDesc" || els.sortSelect.value === "spreadDesc") && !state.cardmarketLoaded) {
@@ -1014,7 +1021,7 @@ function bindEvents() {
       });
     }
   });
-  els.fullDataButton.addEventListener("click", loadFullData);
+  els.fullDataButton.addEventListener("click", () => loadFullData().catch(showFullDataError));
   els.recentSets.addEventListener("click", (event) => {
     const button = event.target.closest(".set-chip");
     if (!button) return;
@@ -1028,6 +1035,7 @@ function bindEvents() {
     state.page = 1;
     readControls();
     render();
+    ensureCompleteSearch();
   });
   els.prevButton.addEventListener("click", () => {
     state.page = Math.max(1, state.page - 1);
@@ -1238,8 +1246,9 @@ function updateMetaLine() {
     : " ｜ 全量版";
   els.metaLine.textContent = `数据时间：${meta.cardKingdomCreatedAt}${modeLine} ｜ 中文未匹配 ${Number(meta.missingCn || 0).toLocaleString("zh-CN")} 张${generatedLine} ｜ 图片缺失 ${Number(meta.missingImage || 0).toLocaleString("zh-CN")} 张${euLine}`;
   els.fastModeNotice.textContent = meta.mode === "fast"
-    ? "快速版只预载高价牌和最近系列；搜不到低价旧牌时点“加载全量低价牌”。"
+    ? "先展示高价牌和最近系列；输入牌名、版本或选择系列后，会自动补齐全量结果。"
     : "当前已加载全量数据。";
+  if (state.cachedSnapshot) els.fastModeNotice.textContent += " 网络更新失败，当前显示已保存的报价快照。";
   els.fullDataButton.disabled = meta.mode !== "fast";
   els.fullDataButton.textContent = meta.mode === "fast" ? "加载全量低价牌" : "已是全量";
 }
@@ -1495,22 +1504,45 @@ function exportCartCsv() {
   URL.revokeObjectURL(url);
 }
 
-async function loadFullData() {
-  if (state.fullDataLoaded) return;
-  els.fullDataButton.disabled = true;
-  els.fullDataButton.textContent = "正在加载全量...";
-  els.metaLine.textContent = "正在加载全量数据，低性能浏览器可能需要等待...";
-  state.data = await loadData(true);
-  await applyReservedList(state.data);
-  state.fullDataLoaded = true;
-  state.ocrIndex = null;
-  if (state.cardmarketLoaded) state.cardmarketLoaded = false;
-  populateSets();
-  populateEditions();
-  populateRecentSets();
-  readControls();
-  updateMetaLine();
-  render();
+function showFullDataError(error) {
+  console.error(error);
+  els.fastModeNotice.textContent = "全量数据加载失败，当前结果不完整；请点击“加载全量低价牌”重试。";
+}
+
+function ensureCompleteSearch() {
+  if (!state.fullDataLoaded && [els.searchInput, els.printSearchInput, els.setSelect, els.editionSelect].some(el => el.value.trim())) {
+    loadFullData().catch(showFullDataError);
+  }
+}
+
+let fullDataPromise = null;
+function loadFullData() {
+  if (state.fullDataLoaded) return Promise.resolve();
+  if (fullDataPromise) return fullDataPromise;
+  fullDataPromise = (async () => {
+    els.fullDataButton.disabled = true;
+    els.fullDataButton.textContent = "正在补齐全量...";
+    els.fastModeNotice.textContent = "正在补齐低价牌，请稍候；当前显示的数量尚不是完整结果。";
+    try {
+      const data = await loadData(true);
+      await applyReservedList(data);
+      state.data = data;
+      state.fullDataLoaded = true;
+      state.ocrIndex = null;
+      if (state.cardmarketLoaded) state.cardmarketLoaded = false;
+      populateSets();
+      populateEditions();
+      populateRecentSets();
+      readControls();
+      updateMetaLine();
+      render();
+    } finally {
+      fullDataPromise = null;
+      els.fullDataButton.disabled = state.fullDataLoaded;
+      els.fullDataButton.textContent = state.fullDataLoaded ? "已是全量" : "加载全量低价牌";
+    }
+  })();
+  return fullDataPromise;
 }
 
 init().catch((err) => {
@@ -1519,16 +1551,23 @@ init().catch((err) => {
 });
 
 async function loadData(full = false) {
-  const stamp = Date.now();
   const fastName = full ? "data.json.gz" : "data_fast.json.gz";
+  const url = `./${fastName}`;
   try {
     els.metaLine.textContent = full ? "正在加载全量压缩数据..." : "正在加载快速数据...";
-    return expandPackedData(await loadGzipJson(`./${fastName}?v=${stamp}`, fastName));
+    const data = await JapanCache.load(url, data => Array.isArray(data.cards) && data.meta);
+    state.cachedSnapshot = false;
+    return expandPackedData(data);
   } catch (error) {
+    const saved = await JapanCache.read(url);
+    if (saved && Array.isArray(saved.cards) && saved.meta) {
+      state.cachedSnapshot = true;
+      return expandPackedData(saved);
+    }
     console.warn("Falling back to uncompressed data.json", error);
   }
   els.metaLine.textContent = "正在加载完整数据...";
-  const response = await fetch(`./data.json?v=${stamp}`, { cache: "no-store" });
+  const response = await fetch("./data.json", { cache: "no-cache" });
   if (!response.ok) throw new Error(`data fetch failed: ${response.status}`);
   return await response.json();
 }
