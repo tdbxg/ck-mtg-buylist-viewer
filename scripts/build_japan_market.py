@@ -1,26 +1,47 @@
-"""Publish separate Japan buylist and exact-print retail-to-buylist opportunities."""
-from collections import defaultdict
+"""Publish lossless source quotes separately from conservative exact-print spreads.
+
+The source snapshots are the inventory. Identity matching enriches those rows;
+its failure never removes a positive public quote from the Japan listings.
+"""
+import argparse
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import gzip
+import hashlib
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote_plus
 
 from build_hareruya_opportunities import SPECIAL, NON_ENGLISH
+from collect_japan_shops import ALIASES, index_prints, resolve
+from hareruya_bulk_prints import read_cards
+from match_cardrush_buylist import parse_name, set_code, number
+from build_hareruya_opportunities import name_key
 
 ROOT = Path(__file__).resolve().parents[1]
+CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'language',
+               'foil', 'finish', 'image', 'scryfallId', 'productType', 'condition',
+               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus')
 
 
-def read(name):
-    raw = (ROOT / name).read_bytes()
-    return json.loads(gzip.decompress(raw) if name.endswith('.gz') else raw)
+def read(name, root=None, default=None):
+    path = Path(root or ROOT) / name
+    if not path.exists() and default is not None: return default
+    raw = path.read_bytes()
+    return json.loads(gzip.decompress(raw) if path.suffix == '.gz' else raw)
 
 
-def write(name, value):
-    raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
-    path = ROOT / name; temp = path.with_suffix('.tmp')
-    temp.write_bytes(gzip.compress(raw, compresslevel=9, mtime=0) if name.endswith('.gz') else raw)
-    temp.replace(path)
+def encoded(value, compressed=False):
+    raw = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+    return gzip.compress(raw, compresslevel=6, mtime=0) if compressed else raw
+
+
+def write(name, value, root=None):
+    path = Path(root or ROOT) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + '.tmp')
+    temp.write_bytes(encoded(value, path.suffix == '.gz')); temp.replace(path)
 
 
 def fresh(value, at, hours=24):
@@ -32,13 +53,12 @@ def fresh(value, at, hours=24):
 
 
 def key(sid, foil, lang):
+    if foil is None: raise ValueError('Unknown finish has no canonical print key')
     return f'{sid}|{int(foil)}|{lang}'
 
 
 def newer_ck_quote(row, old_meta, recent, recent_meta):
-    """Use a newer observation only when both exact SKU and print identity agree."""
-    observed = old_meta['generatedAt']
-    source_time = old_meta.get('cardKingdomCreatedAt')
+    observed = old_meta['generatedAt']; source_time = old_meta.get('cardKingdomCreatedAt')
     if recent and all(recent.get(k) == row.get(k) for k in ('sku', 'scryfallId', 'foil')):
         newer = recent_meta.get('capturedAt')
         if fresh(observed, newer, 24 * 365):
@@ -48,12 +68,13 @@ def newer_ck_quote(row, old_meta, recent, recent_meta):
 
 
 def opportunity(card, sale, buy, at, fx_fresh):
-    if sale['store'] == buy['store'] or not sale['verified'] or not buy['verified']:
-        return None
-    if sale['language'] != buy['language'] or sale['finish'] != buy['finish'] or sale['scryfallId'] != buy['scryfallId']:
-        return None
-    if sale['condition'] != 'NM' or sale['priceJpy'] <= 0 or buy['priceJpy'] <= sale['priceJpy']:
-        return None
+    if any(x.get('productType') != 'card' for x in (card, sale, buy)): return None
+    if sale['store'] == buy['store'] or not sale['verified'] or not buy['verified']: return None
+    if not sale.get('scryfallId') or sale['language'] not in ('EN', 'JP'): return None
+    if sale['finish'] not in ('foil', 'nonfoil'): return None
+    if any(sale.get(k) != buy.get(k) for k in ('language', 'finish', 'scryfallId')): return None
+    if sale['condition'] != 'NM' or buy['condition'] != 'NM': return None
+    if sale['priceJpy'] <= 0 or buy['priceJpy'] <= sale['priceJpy']: return None
     reasons = []
     for label, offer in [('售价', sale), ('回收价', buy)]:
         if not fresh(offer.get('capturedAt'), at, 6 if offer['store'] == 'ck' else 24): reasons.append(label + '需重新核价')
@@ -63,107 +84,246 @@ def opportunity(card, sale, buy, at, fx_fresh):
     if buy.get('quantity') == 0: return None
     if not fx_fresh and (sale['store'] == 'ck' or buy['store'] == 'ck'): reasons.append('汇率需更新')
     return {'id': card['key'] + '|' + sale['store'] + '|' + buy['store'],
-            **{field: card.get(field) for field in ('name', 'nameJa', 'cn', 'set', 'collectorNumber', 'language', 'foil', 'image', 'scryfallId')},
-            'sale': sale, 'buy': buy, 'grossJpy': round(buy['priceJpy'] - sale['priceJpy'], 2),
+            **{field: card.get(field) for field in CARD_FIELDS}, 'sale': sale, 'buy': buy,
+            'grossJpy': round(buy['priceJpy'] - sale['priceJpy'], 2),
             'status': 'recentInStock' if not reasons else 'review', 'reasons': reasons}
 
 
-def build():
-    at = datetime.now(timezone.utc).isoformat(timespec='seconds')
-    compare = read('cardrush_hareruya_compare.json.gz')
-    extra = read('japan_shops_extra.json.gz')
-    hr = read('hareruya_prices_light.json.gz')
-    catalog = read('hareruya_opportunity_catalog.json.gz')
-    ck = read('data.json.gz'); fx = read('hareruya_ck_fx.json')
-    recent_ck = read('hareruya_ck_retail.json.gz')
-    recent_skus = defaultdict(list)
-    for row in recent_ck['cards']: recent_skus[row['sku']].append(row)
-    usd_jpy = float(fx['rates']['JPY']); jpy_cny = float(hr['meta']['jpyCny'])
-    by_product = {(str(x['productId']), x['language']): x for x in hr['items']}
-    verified_hr = {str(x['productId']): x for x in catalog['items'] if x['matchStatus'] == 'verified'}
-    cards = {}; buys = defaultdict(list); sales = defaultdict(list)
+def condition(raw, default='unknown'):
+    text = str(raw or '').strip(' 〔〕[]【】').upper()
+    if not text: return default
+    if text in ('NM', 'M', 'MINT', 'NEAR MINT'): return 'NM'
+    if text in ('NM-', 'EX+', 'EX', 'SP', 'MP', 'LP', 'PLD', 'HP', 'PLAYED'): return 'PLD'
+    if text in ('PR', 'POOR', 'DAMAGED', 'DMG') or '傷' in text: return 'DAMAGED'
+    if 'SIGNED' in text or 'サイン' in text: return 'SIGNED'
+    return 'unknown'
 
-    def add_card(row, identity=None):
-        identity = identity or key(row['scryfallId'], row['foil'], row['language'])
+
+def normalize(row):
+    result = dict(row)
+    result.setdefault('productType', 'card'); result.setdefault('unit', 'card' if result['productType'] == 'card' else 'unknown')
+    result.setdefault('condition', 'NM' if result['productType'] == 'card' else 'unknown')
+    result.setdefault('conditionRaw', '')
+    result.setdefault('sourceProductId', str(result.get('id') or result.get('productId') or ''))
+    result['sourceProductId'] = str(result['sourceProductId'])
+    result.setdefault('language', 'unknown'); result.setdefault('foil', None)
+    result.setdefault('finish', 'not_applicable' if result['productType'] == 'sealed' else ('unknown' if result['foil'] is None else 'foil' if result['foil'] else 'nonfoil'))
+    if result['finish'] not in ('foil', 'nonfoil'): result['foil'] = None
+    result.setdefault('matchStatus', 'unmatched')
+    return result
+
+
+def bigweb_indexes(cards, aliases):
+    """Remember uniqueness across the entire catalog, including JP-only art.
+
+    The regular index uses English canonical cards. Counting only that index
+    would incorrectly make WAR Karn unique while omitting Japanese art #1★.
+    """
+    unique = {}
+    def remembering():
+        for card in cards:
+            names = {card.get('name')} | {f.get('name') for f in card.get('card_faces') or []}
+            for name in names:
+                if not name or not card.get('set'): continue
+                identity = (card['set'], name_key(name))
+                if identity not in unique:
+                    images = card.get('image_uris') or (card.get('card_faces') or [{}])[0].get('image_uris') or {}
+                    unique[identity] = {k: card.get(k) for k in ('id', 'name', 'set', 'collector_number', 'finishes', 'lang', 'oversized')}
+                    unique[identity]['image'] = images.get('normal')
+                elif unique[identity] and unique[identity]['id'] != card.get('id'):
+                    unique[identity] = None
+            yield card
+    index = index_prints(remembering(), aliases)
+    return index, unique
+
+
+def resolve_bigweb(row, index, unique):
+    """Allow missing numbers only for a proven unique ordinary printing.
+
+    A bare numeric comment may corroborate that unique printing, but it never
+    chooses between variants. Mixed text, alternate-set suffixes and special
+    treatments retain their source-specific identity for review.
+    """
+    if row['productType'] == 'sealed': return {**row, 'matchStatus': 'sealedProduct'}
+    if row['finish'] not in ('foil', 'nonfoil'):
+        return {**row, 'matchStatus': 'specialFinish' if row['finish'] != 'unknown' else 'finishUnspecified'}
+    raw_set = str(row.get('rawSet') or row.get('set') or '').strip()
+    if not re.fullmatch(r'[A-Za-z0-9]{2,6}', raw_set): return {**row, 'matchStatus': 'variantUnverified'}
+    code = ALIASES.get(raw_set, raw_set.lower())
+    context = ' '.join(str(row.get(k) or '') for k in ('rawName', 'variant', 'comment', 'description'))
+    if SPECIAL.search(context): return {**row, 'matchStatus': 'specialFinish'}
+    if row.get('collectorNumber'):
+        return resolve({**row, 'rawSet': raw_set}, index)
+    comment = str(row.get('comment') or '').strip()
+    if (comment and not re.fullmatch(r'\d+[a-zA-Z★]?', comment)) or row.get('description') or row.get('variant'):
+        return {**row, 'matchStatus': 'variantUnverified'}
+    card = unique.get((code, name_key(row.get('name') or '')))
+    if not card or card.get('oversized'): return {**row, 'matchStatus': 'numberMissing'}
+    if row['language'] not in ('EN', 'JP') or (card.get('lang') != 'en' and not (card.get('lang') == 'ja' and row['language'] == 'JP')):
+        return {**row, 'matchStatus': 'languageUnverified'}
+    if row['finish'] not in (card.get('finishes') or []): return {**row, 'matchStatus': 'finishMismatch'}
+    if comment and number(comment) != number(card.get('collector_number')):
+        return {**row, 'matchStatus': 'commentNumberMismatch'}
+    return {**row, 'set': code, 'scryfallId': card['id'], 'name': card['name'],
+            'collectorNumber': card['collector_number'], 'sourceImage': row.get('sourceImage') or row.get('image'),
+            'image': card.get('image') or row.get('image'), 'matchStatus': 'verified',
+            'matchEvidence': 'Exact official set/name/finish; only one printing across the complete available catalog, including all catalog languages; comment not used to disambiguate'}
+
+
+def raw_records(hr, cr, matched, compare, catalog, extra):
+    """Exactly one row per positive source product/language, before enrichment."""
+    proof = {str(x['productId']): x for x in catalog['items'] if x['matchStatus'] == 'verified'}
+    old_hr = defaultdict(list)
+    for row in compare['items']:
+        pid = re.search(r'/detail/(\d+)', row.get('hareruyaUrl', ''))
+        if pid: old_hr[(pid[1], row['language'])].append(row)
+    matched_cr = defaultdict(list)
+    for row in matched['items']:
+        matched_cr[(str(row.get('ochaProductId')), row.get('cardRushName'), row.get('language'))].append(row)
+    for row in hr['items']:
+        price = (row.get('buy') or {}).get(row['language'])
+        if not price or price <= 0: continue
+        pid = str(row['productId']); evidence = proof.get(pid) if row['language'] == 'EN' else None
+        base = normalize({**row, 'store': 'hareruya', 'sourceProductId': pid, 'buyJpy': price,
+                          'rawSet': row.get('set'), 'capturedAt': row.get('buyCapturedAt') or row.get('capturedAt'),
+                          'sourceUrl': row.get('buyUrl'), 'conditionBasis': 'Official standard buylist baseline',
+                          'failed': bool(row.get('captureError'))})
+        if evidence and row.get('foil') is not None and evidence['finish'] == base['finish']:
+            base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber') if evidence.get(k)})
+            base.update(matchStatus='verified', identityResolved=True)
+        else:
+            # The historical comparison provides a display identity only. Its
+            # unknown-finish inference is deliberately not imported.
+            candidates = old_hr.get((pid, row['language']), [])
+            if len(candidates) == 1 and row.get('foil') is not None and candidates[0].get('foil') == row['foil']:
+                base.update({k: candidates[0].get(k) for k in ('scryfallId', 'set', 'collectorNumber')})
+                base.update(matchStatus='sourceMatchedUnverified', identityResolved=True)
+            else: base['matchStatus'] = 'finishUnspecified' if row.get('foil') is None else 'identityUnverified'
+        yield base
+    for row in cr['items']:
+        if not row.get('amount') or row['amount'] <= 0: continue
+        num, finish, ja, en, _ = parse_name(row.get('name', ''))
+        signed = bool(re.search(r'signed|signature|サイン', row.get('name', '') + ' ' + row.get('condition', ''), re.I))
+        language = {'日本語': 'JP', '英語': 'EN', 'イタリア語': 'IT'}.get(row.get('language'), 'unknown')
+        base = normalize({'store': 'cardrush', 'sourceProductId': str(row['id']), 'name': en, 'nameJa': ja,
+                          'rawName': row.get('name'), 'rawSet': row.get('pack_code'), 'set': set_code(row.get('pack_code')) or row.get('pack_code', ''),
+                          'collectorNumber': num or '', 'language': language, 'foil': finish == 'foil' if finish != 'etched' else None,
+                          'finish': finish, 'condition': 'SIGNED' if signed else condition(row.get('condition'), 'NM'), 'conditionRaw': row.get('condition', ''),
+                          'conditionBasis': 'Explicit source condition' if row.get('condition') else 'Official standard buylist baseline',
+                          'buyJpy': row['amount'], 'capturedAt': cr['meta'].get('collectedAt'), 'sourceUpdatedAt': row.get('updated_at'),
+                          'sourceUrl': 'https://cardrush.media/mtg/buying_prices?name=' + quote_plus(row.get('name', '')),
+                          'image': (row.get('ocha_product') or {}).get('image_source', ''), 'ochaProductId': row.get('mtg_ocha_product_id')})
+        candidates = matched_cr.get((str(row.get('mtg_ocha_product_id')), row.get('name'), row.get('language')), [])
+        identities = {(x.get('scryfallId'), x.get('foil')) for x in candidates}
+        special = bool(SPECIAL.search(row.get('name', '') + ' ' + str(row.get('extra_difference') or '')))
+        if len(identities) == 1 and finish in ('foil', 'nonfoil') and not special:
+            source = candidates[0]
+            base.update({k: source[k] for k in ('scryfallId', 'set', 'collectorNumber')})
+            base.update(matchStatus='verified', identityResolved=True)
+        else: base['matchStatus'] = 'specialFinish' if finish == 'etched' or special else 'identityUnverified'
+        yield base
+    for row in extra['items']:
+        if row.get('buyJpy', 0) > 0:
+            base = normalize(row)
+            base['identityResolved'] = base['matchStatus'] == 'verified'
+            yield base
+
+
+def make_offer(card, store, price, captured, url, verified=True, quantity=None, currency='JPY', original=None, failed=False, source=None):
+    source = normalize(source or card)
+    qid = ':'.join(str(x) for x in (store, source['sourceProductId'], source['language'], source['condition'], source['finish']))
+    return {'id': qid, 'store': store, 'priceJpy': round(float(price), 4), 'currency': currency,
+            'originalPrice': float(original if original is not None else price), 'capturedAt': captured,
+            'url': url, 'verified': bool(verified), 'quantity': quantity, 'failed': failed,
+            **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'variant', 'comment', 'quantityMeaning')},
+            'sourceImage': source.get('sourceImage') or source.get('image'),
+            'scryfallId': card.get('scryfallId'), 'language': source['language']}
+
+
+def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None):
+    input_dir = Path(input_dir or ROOT); output_dir = Path(output_dir or input_dir)
+    at = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    load = lambda name, default=None: read(name, input_dir, default)
+    compare = load('cardrush_hareruya_compare.json.gz'); extra = load('japan_shops_extra.json.gz')
+    hr = load('hareruya_prices_light.json.gz'); cr = load('cardrush_buylist_raw.json.gz'); matched = load('cardrush_buylist_matched.json.gz')
+    catalog = load('hareruya_opportunity_catalog.json.gz'); ck = load('data.json.gz'); fx = load('hareruya_ck_fx.json')
+    recent_ck = load('hareruya_ck_retail.json.gz', {'meta': {}, 'cards': []})
+    bigweb = read(str(bigweb_snapshot), default={'meta': {}, 'stores': [], 'items': []}) if bigweb_snapshot else {'meta': {}, 'stores': [], 'items': []}
+    if bigweb['items'] and not (bigweb.get('meta', {}).get('completedAt') and (bigweb['meta'].get('complete') is True or bigweb['meta'].get('coverage') == 'completePublicDirectory')):
+        raise ValueError('BIGWEB publication requires an explicitly completed directory snapshot')
+    progress = read(str(bigweb_progress), default={}) if bigweb_progress else {}
+    records = list(raw_records(hr, cr, matched, compare, catalog, extra))
+    if bigweb['items']:
+        path = Path(catalog_path or input_dir / '.cache/hareruya-scryfall/default.jsonl.gz')
+        aliases = defaultdict(set)
+        for r in hr['items']:
+            if r.get('name') and r.get('nameJa'): aliases[name_key(r['name'])].add(name_key(r['nameJa']))
+        index, unique = bigweb_indexes(read_cards(path), aliases) if path.exists() else ({}, {})
+        for source in bigweb['items']:
+            if source.get('buyJpy', 0) <= 0: continue
+            row = normalize({**source, 'store': 'bigweb_online'})
+            row = normalize(resolve_bigweb(row, index, unique))
+            row['identityResolved'] = row['matchStatus'] == 'verified'; records.append(row)
+    usd_jpy = float(fx['rates']['JPY']); jpy_cny = float(hr['meta']['jpyCny'])
+    cards = {}; buys = defaultdict(list); sales = defaultdict(list); quote_ids = set()
+    def add_card(row, identity):
         if identity not in cards:
-            cards[identity] = {field: row.get(field) for field in ('name', 'nameJa', 'cn', 'set', 'collectorNumber', 'language', 'foil', 'image', 'scryfallId')}
+            cards[identity] = {field: row.get(field) for field in CARD_FIELDS}
             cards[identity].update(key=identity, quotes=[])
         return cards[identity]
-
-    def offer(card, store, price, captured, url, verified=True, quantity=None, currency='JPY', original=None, failed=False):
-        return {'store': store, 'priceJpy': round(float(price), 4), 'currency': currency,
-                'originalPrice': float(original if original is not None else price), 'capturedAt': captured,
-                'url': url, 'verified': verified, 'quantity': quantity, 'condition': 'NM',
-                'conditionBasis': 'NM 售价 / 店铺公开美品回收参考', 'failed': failed,
-                'scryfallId': card.get('scryfallId'), 'language': card['language'],
-                'finish': 'foil' if card['foil'] else 'nonfoil'}
-
-    for row in compare['items']:
-        card = add_card(row)
-        for store in ('hareruya', 'cardrush'):
-            price = row.get(store + 'BuyJpy')
-            if price is None or price <= 0: continue
-            verified, failed = True, False
-            if store == 'hareruya':
-                pid = re.search(r'/detail/(\d+)', row.get('hareruyaUrl', ''))
-                proof = verified_hr.get(pid[1], {}) if pid and row['language'] == 'EN' else {}
-                verified = proof.get('scryfallId') == row['scryfallId'] and (proof.get('finish') == 'foil') == row['foil']
-                old = by_product.get((pid[1], row['language']), {}) if pid else {}
-                failed = bool(old.get('captureError'))
-            quote = offer(card, store, price, row.get(store + 'CapturedAt'), row.get(store + 'Url'), verified, failed=failed)
-            card['quotes'].append(quote)
-            if verified: buys[card['key']].append(quote)
-
-    for row in extra['items']:
-        verified = row['matchStatus'] == 'verified'
-        identity = key(row['scryfallId'], row['foil'], row['language']) if verified else f"{row['store']}:{row['id']}"
+    for row in records:
+        if row.get('identityResolved') and row.get('scryfallId') and row['foil'] is not None and row['productType'] == 'card':
+            identity = key(row['scryfallId'], row['foil'], row['language'])
+        else: identity = ':'.join(str(row.get(k, '')) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))
         card = add_card(row, identity)
-        quote = offer(card, row['store'], row['buyJpy'], row['capturedAt'], row['sourceUrl'], verified)
-        quote['matchStatus'] = row['matchStatus']; quote['sourceUpdatedAt'] = row.get('sourceUpdatedAt')
-        card['quotes'].append(quote)
-        if verified: buys[identity].append(quote)
-
-    # Conflicting quotations do not silently take the highest price.
+        quote = make_offer(card, row['store'], row['buyJpy'], row.get('capturedAt'), row.get('sourceUrl'),
+                           row['matchStatus'] == 'verified', row.get('quantity'), failed=bool(row.get('failed')), source=row)
+        if quote['id'] in quote_ids: raise ValueError('Duplicate source quote ID: ' + quote['id'])
+        quote_ids.add(quote['id']); card['quotes'].append(quote)
+        if quote['verified'] and quote['condition'] == 'NM': buys[identity].append(quote)
+    # Preserve every listing but do not calculate spreads from conflicting NM
+    # quotations for the same store and canonical printing.
     conflicts = 0
     for identity, offers in list(buys.items()):
         grouped = defaultdict(list)
         for q in offers: grouped[q['store']].append(q)
         valid = []
-        for store, group in grouped.items():
+        for group in grouped.values():
             if len({q['priceJpy'] for q in group}) != 1:
                 conflicts += 1
-                for q in group: q['verified'] = False; q['matchStatus'] = 'conflictingQuotes'
+                for q in group: q['opportunityExcludedReason'] = 'conflictingQuotes'
             else: valid.append(group[0])
         buys[identity] = valid
-
-    for pid, proof in verified_hr.items():
-        row = by_product.get((pid, 'EN'), {})
+    by_product = {(str(x['productId']), x['language']): x for x in hr['items']}
+    for proof in catalog['items']:
+        if proof['matchStatus'] != 'verified' or proof.get('language') != 'EN': continue
+        pid = str(proof['productId']); row = by_product.get((pid, 'EN'), {})
         price = row.get('sale', {}).get('EN', {}).get('NM')
         if not price or row.get('retailVerified') is not True: continue
         identity = key(proof['scryfallId'], proof['finish'] == 'foil', 'EN')
-        card = add_card({**proof, 'set': proof['set'].lower(), 'foil': proof['finish'] == 'foil'}, identity)
-        sales[identity].append(offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),
-                                    quantity=(row.get('saleStock') or {}).get('EN', {}).get('NM'), failed=bool(row.get('saleCaptureError'))))
-
+        source = normalize({**proof, 'sourceProductId': pid, 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
+        card = add_card(source, identity)
+        sales[identity].append(make_offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),
+                            quantity=(row.get('saleStock') or {}).get('EN', {}).get('NM'), failed=bool(row.get('saleCaptureError')), source=source))
+    recent_skus = defaultdict(list)
+    for row in recent_ck['cards']: recent_skus[row['sku']].append(row)
     ck_index = defaultdict(list)
     for row in ck['cards']:
-        if not row.get('scryfallId') or SPECIAL.search(row.get('variation', '')) or NON_ENGLISH.search(row.get('edition', '') + ' ' + row.get('variation', '')): continue
+        if not row.get('scryfallId') or row.get('foil') is None or SPECIAL.search(row.get('variation', '')) or NON_ENGLISH.search(row.get('edition', '') + ' ' + row.get('variation', '')): continue
         identity = key(row['scryfallId'], row['foil'], 'EN')
         if identity in cards: ck_index[identity].append(row)
     for identity, rows in ck_index.items():
         if len(rows) != 1: continue
-        row = rows[0]; card = cards[identity]
-        recent_rows = recent_skus.get(row['sku'], [])
+        row = rows[0]; card = cards[identity]; recent_rows = recent_skus.get(row['sku'], [])
         row, observed, source_time = newer_ck_quote(row, ck['meta'], recent_rows[0] if len(recent_rows) == 1 else None, recent_ck['meta'])
+        source = normalize({**card, 'sourceProductId': row['sku'], 'condition': 'NM', 'matchStatus': 'verified', 'conditionBasis': 'Explicit CK NM retail / standard buylist'})
         conditions = row.get('conditions', {}); cost = float(conditions.get('nm_price') or 0)
         if cost > 0:
-            sales[identity].append({**offer(card, 'ck', cost * usd_jpy, observed, row['ckUrl'], quantity=conditions.get('nm_qty'), currency='USD', original=cost), 'sourceTimeRaw': source_time})
+            sales[identity].append({**make_offer(card, 'ck', cost * usd_jpy, observed, row['ckUrl'], quantity=conditions.get('nm_qty'), currency='USD', original=cost, source=source), 'sourceTimeRaw': source_time})
         if row.get('cashUsd', 0) > 0 and row.get('qtyBuying', 0) > 0:
-            buys[identity].append({**offer(card, 'ck', row['cashUsd'] * usd_jpy, observed, row['ckUrl'], quantity=row['qtyBuying'], currency='USD', original=row['cashUsd']), 'sourceTimeRaw': source_time})
-
+            buys[identity].append({**make_offer(card, 'ck', row['cashUsd'] * usd_jpy, observed, row['ckUrl'], quantity=row['qtyBuying'], currency='USD', original=row['cashUsd'], source=source), 'sourceTimeRaw': source_time})
     opportunities = []
     for identity, offers in sales.items():
-        # Multiple products sharing one print and language need manual review.
         sellers = defaultdict(list)
         for q in offers: sellers[q['store']].append(q)
         for group in sellers.values():
@@ -172,29 +332,76 @@ def build():
                 result = opportunity(cards[identity], group[0], buy, at, fresh(fx.get('sourceAt'), at, 72))
                 if result: opportunities.append(result)
     opportunities.sort(key=lambda x: -x['grossJpy'])
-    rows = [c for c in cards.values() if c['quotes']]
-    rows.sort(key=lambda x: x['key'])
+    rows = sorted((c for c in cards.values() if c['quotes']), key=lambda x: x['key'])
+    for card in rows:
+        if len({q['condition'] for q in card['quotes']}) > 1: card['condition'] = 'mixed'
+        card['matchStatus'] = 'verified' if any(q['verified'] for q in card['quotes']) else card['matchStatus']
     sources = [
-        {'id': 'hareruya', 'name': '晴屋', 'status': 'partial', 'coverage': '公开目录回收价；含历史报价', 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt')},
-        {'id': 'cardrush', 'name': 'Card Rush', 'status': 'ok', 'coverage': '已核对版本的回收清单', 'url': 'https://cardrush.media/mtg/buying_prices', 'capturedAt': compare['meta'].get('cardrushCollectedAt')},
-        *extra['stores'],
-        {'id': 'dorasuta', 'name': '龙星 Dragon Star', 'status': 'unavailable', 'coverage': '接口返回 HTTP 403，尚未接入', 'url': 'https://buy.dorasuta.jp/mtg/product-list', 'rows': 0},
+        {'id': 'hareruya', 'name': '晴屋', 'status': 'partial', 'coverageStatus': 'partial', 'catalogItems': len(hr['items']), 'coverage': '已采集公开目录的全部正价；含历史报价，轮换更新未完成', 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt'), 'exclusions': {'nonPositivePrice': len(hr['items']) - sum(r['store'] == 'hareruya' for r in records)}},
+        {'id': 'cardrush', 'name': 'Card Rush', 'status': 'ok', 'coverageStatus': 'snapshotComplete', 'catalogItems': len(cr['items']), 'coverage': '公开清单全部正价；未核对版本也保留展示', 'url': 'https://cardrush.media/mtg/buying_prices', 'capturedAt': cr['meta'].get('collectedAt'), 'exclusions': {'nonPositivePrice': len(cr['items']) - sum(r['store'] == 'cardrush' for r in records)}},
+        *[dict(x) for x in extra['stores']], *[dict(x) for x in bigweb.get('stores', [])],
+        {'id': 'dorasuta', 'name': '龙星 Dragon Star', 'status': 'unavailable', 'coverageStatus': 'unavailable', 'coverage': '接口返回 HTTP 403，尚未接入', 'url': 'https://buy.dorasuta.jp/mtg/product-list', 'rows': 0},
     ]
+    if progress or bigweb_snapshot:
+        bw = next((x for x in sources if x['id'] == 'bigweb_online'), None)
+        if bw is None:
+            bw = {'id': 'bigweb_online', 'name': 'BIGWEB', 'status': 'collecting', 'coverageStatus': 'collecting', 'coverage': '公开在线回收目录，完整快照采集完成后发布', 'url': 'https://www.bigweb.co.jp/ja/purchase/mtg'}; sources.append(bw)
+        bw['progress'] = progress
+        if bigweb['items']:
+            bm = bigweb.get('meta', {})
+            bw['coverageStatus'] = 'snapshotComplete' if bm.get('complete') is True or bm.get('coverage') == 'completePublicDirectory' else 'partial'
+            bw['snapshotId'] = bm.get('snapshotId'); bw['completedAt'] = bm.get('completedAt')
+            bw['catalogItems'] = bm.get('totalCatalogItems', len(bigweb['items']))
+            bw['exclusions'] = {'nonPositivePrice': sum(r.get('buyJpy', 0) <= 0 for r in bigweb['items'])}
+    all_quotes = defaultdict(list)
+    for card in rows:
+        for q in card['quotes']: all_quotes[q['store']].append(q)
     for source in sources:
-        quotes = [q for c in rows for q in c['quotes'] if q['store'] == source['id']]
-        source['displayQuotes'] = len(quotes)
-        source['verifiedQuotes'] = sum(q['verified'] for q in quotes)
-        source['recentQuotes'] = sum(fresh(q['capturedAt'], at) for q in quotes)
-    meta = {'generatedAt': at, 'rows': len(rows), 'opportunities': len(opportunities), 'conflictingQuotesExcluded': conflicts,
+        quotes = all_quotes[source['id']]
+        source.update(displayQuotes=len(quotes), validQuotes=len(quotes), verifiedQuotes=sum(q['verified'] for q in quotes),
+                      recentQuotes=sum(fresh(q['capturedAt'], at) for q in quotes), cardQuotes=sum(q['productType'] == 'card' for q in quotes),
+                      sealedQuotes=sum(q['productType'] == 'sealed' for q in quotes), uniquePrints=len({(q['scryfallId'], q['language'], q['finish']) for q in quotes if q['verified']}))
+        source.setdefault('catalogItems', len({q['sourceProductId'] for q in quotes})); source.setdefault('exclusions', {})
+        source.setdefault('coverageStatus', 'curated' if source['id'] in ('bigmagic', 'toretoku') else 'partial')
+        source['matchReasons'] = dict(Counter(q['matchStatus'] for q in quotes))
+    meta = {'schemaVersion': 2, 'generatedAt': at, 'rows': len(rows), 'validQuotes': len(quote_ids), 'opportunities': len(opportunities), 'conflictingQuotesExcluded': conflicts,
             'usdJpy': usd_jpy, 'jpyCny': jpy_cny, 'fxSourceAt': fx.get('sourceAt'), 'fxSource': 'https://open.er-api.com/v6/latest/USD',
-            'ckObservedAt': ck['meta']['generatedAt'], 'ckSourceTimeRaw': ck['meta']['cardKingdomCreatedAt'],
+            'ckObservedAt': ck['meta']['generatedAt'], 'ckSourceTimeRaw': ck['meta'].get('cardKingdomCreatedAt'),
             'ckRecentObservedAt': recent_ck['meta'].get('capturedAt'), 'ckRecentSourceTimeRaw': recent_ck['meta'].get('sourceCreatedAtRaw'),
-            'scope': 'All positive gross spreads among published, unambiguously matched EN/NM offers. No fuzzy cross-language matching.',
-            'retailSources': ['ck', 'hareruya'], 'buySources': ['ck', 'hareruya', 'cardrush', 'bigmagic', 'toretoku']}
-    write('japan-market.json.gz', {'meta': meta, 'stores': sources, 'items': rows})
-    write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities})
-    write('japan-sources.json', {'meta': meta, 'stores': sources})
-    print(json.dumps({'meta': meta, 'stores': sources}, ensure_ascii=False))
+            'scope': 'All positive source quotes displayed; spreads require exact printing, same language/finish, card product and NM on both sides.',
+            'retailSources': ['ck', 'hareruya'], 'buySources': ['ck'] + [s['id'] for s in sources if s['displayQuotes']]}
+    meta.update(bigwebSnapshotId=bigweb.get('meta', {}).get('snapshotId'), bigwebCompletedAt=bigweb.get('meta', {}).get('completedAt'))
+    shards = []
+    for source in sources:
+        for product_type in ('card', 'sealed'):
+            selected = [{**card, 'quotes': [q for q in card['quotes'] if q['store'] == source['id'] and q['productType'] == product_type]} for card in rows if card['productType'] == product_type and any(q['store'] == source['id'] for q in card['quotes'])]
+            if not selected: continue
+            raw = encoded({'items': selected}, True); digest = hashlib.sha256(raw).hexdigest()
+            name = f"japan-data/{source['id']}-{product_type}-{digest[:16]}.json.gz"
+            path = output_dir / name; path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                temp = path.with_suffix('.tmp'); temp.write_bytes(raw); temp.replace(path)
+            shards.append({'store': source['id'], 'productType': product_type, 'url': name, 'sha256': digest,
+                           'bytes': len(raw), 'rows': len(selected), 'quotes': sum(len(x['quotes']) for x in selected)})
+    manifest = {'schemaVersion': 2, 'meta': meta, 'stores': sources, 'shards': shards}
+    write('japan-market.json.gz', {'meta': meta, 'stores': sources, 'items': rows}, output_dir)
+    write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities}, output_dir)
+    write('japan-sources.json', {'meta': meta, 'stores': sources}, output_dir)
+    write('japan-market-manifest.json', manifest, output_dir)
+    current = {s['url'] for s in shards}
+    for path in (output_dir / 'japan-data').glob('*.json.gz'):
+        if re.fullmatch(r'[a-z0-9_]+-(?:card|sealed)-[a-f0-9]{16}\.json\.gz', path.name) and str(path.relative_to(output_dir)) not in current:
+            path.unlink()
+    print(json.dumps({'meta': meta, 'stores': sources, 'shards': shards}, ensure_ascii=False))
+    return manifest
 
 
-if __name__ == '__main__': build()
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--input-dir', type=Path, default=ROOT)
+    parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--bigweb-snapshot', type=Path)
+    parser.add_argument('--bigweb-progress', type=Path)
+    parser.add_argument('--catalog', type=Path)
+    args = parser.parse_args()
+    build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog)

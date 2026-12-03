@@ -1,0 +1,139 @@
+"""Lossless listing and conservative spread publication regression checks."""
+import contextlib
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from build_japan_market import bigweb_indexes, build, condition, normalize, raw_records, resolve_bigweb, write
+from collect_japan_shops import parse_bigmagic, resolve
+
+
+class LosslessBuilderTests(unittest.TestCase):
+    def fixture(self):
+        return {
+            'hareruya_prices_light.json.gz': {'meta': {'jpyCny': 0.05}, 'items': [
+                {'productId': '1', 'name': 'Unmatched', 'language': 'EN', 'foil': None, 'buy': {'EN': 100}, 'image': 'https://source.test/one.jpg'},
+                {'productId': '2', 'name': 'Known', 'language': 'EN', 'foil': False, 'buy': {'EN': 200}, 'image': 'https://source.test/two.jpg'},
+                {'productId': '3', 'name': 'Zero', 'language': 'EN', 'foil': False, 'buy': {'EN': 0}},
+            ]},
+            'cardrush_buylist_raw.json.gz': {'meta': {}, 'items': [
+                {'id': 11, 'mtg_ocha_product_id': 99, 'name': '既知/Known', 'language': '英語', 'pack_code': 'ABC', 'amount': 300, 'condition': '〔NM〕'},
+                {'id': 12, 'mtg_ocha_product_id': 99, 'name': '既知/Known', 'language': '英語', 'pack_code': 'ABC', 'amount': 500, 'condition': '〔PLD〕'},
+                {'id': 13, 'mtg_ocha_product_id': 100, 'name': '未知/Unknown', 'language': 'イタリア語', 'pack_code': 'ABC', 'amount': 80, 'condition': ''},
+            ]},
+            'cardrush_buylist_matched.json.gz': {'meta': {}, 'items': [
+                {'ochaProductId': 99, 'cardRushName': '既知/Known', 'language': '英語', 'scryfallId': 'exact', 'foil': False, 'set': 'abc', 'collectorNumber': '2'},
+            ]},
+            'cardrush_hareruya_compare.json.gz': {'meta': {}, 'items': []},
+            'hareruya_opportunity_catalog.json.gz': {'items': [
+                {'productId': '2', 'name': 'Known', 'language': 'EN', 'matchStatus': 'verified', 'finish': 'nonfoil', 'scryfallId': 'exact', 'set': 'abc', 'collectorNumber': '2'},
+            ]},
+            'japan_shops_extra.json.gz': {'stores': [{'id': 'bigmagic', 'name': 'BM'}], 'items': [
+                {'id': 'b1', 'store': 'bigmagic', 'sourceProductId': 'b1', 'name': 'Booster', 'language': 'EN', 'productType': 'sealed', 'unit': 'pack', 'buyJpy': 2000, 'matchStatus': 'sealedProduct', 'foil': None, 'finish': 'not_applicable', 'condition': 'unknown'},
+            ]},
+            'data.json.gz': {'meta': {'generatedAt': '2026-12-04T00:00:00Z'}, 'cards': []},
+            'hareruya_ck_fx.json': {'rates': {'JPY': 150}},
+        }
+
+    def test_raw_unknown_and_condition_variants_are_preserved_once(self):
+        f = self.fixture()
+        rows = list(raw_records(*[f[n] for n in ('hareruya_prices_light.json.gz', 'cardrush_buylist_raw.json.gz', 'cardrush_buylist_matched.json.gz', 'cardrush_hareruya_compare.json.gz', 'hareruya_opportunity_catalog.json.gz', 'japan_shops_extra.json.gz')]))
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(rows[0]['foil'], None)
+        self.assertEqual(rows[0]['image'], 'https://source.test/one.jpg')
+        self.assertEqual({r['sourceProductId'] for r in rows if r['store'] == 'cardrush'}, {'11', '12', '13'})
+        self.assertEqual([r['condition'] for r in rows if r['store'] == 'cardrush'], ['NM', 'PLD', 'NM'])
+        self.assertEqual(rows[1]['scryfallId'], 'exact')
+
+    def test_manifest_hashes_complete_listing_and_condition_gating(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); source = root / 'input'; output = root / 'output'
+            for name, value in self.fixture().items(): write(name, value, source)
+            old = output / 'japan-data' / ('cardrush-card-' + 'a' * 16 + '.json.gz')
+            old.parent.mkdir(parents=True); old.write_bytes(b'old')
+            with contextlib.redirect_stdout(io.StringIO()): manifest = build(source, output)
+            self.assertFalse(old.exists())
+            self.assertEqual(manifest['meta']['validQuotes'], 6)
+            full = json.loads(gzip.decompress((output / 'japan-market.json.gz').read_bytes()))
+            known = next(c for c in full['items'] if c['key'] == 'exact|0|EN')
+            self.assertEqual(len(known['quotes']), 3)
+            self.assertEqual(known['condition'], 'mixed')
+            ids = []
+            for shard in manifest['shards']:
+                raw = (output / shard['url']).read_bytes()
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), shard['sha256'])
+                self.assertEqual(len(raw), shard['bytes'])
+                items = json.loads(gzip.decompress(raw))['items']
+                self.assertEqual(len(items), shard['rows'])
+                quotes = [q for row in items for q in row['quotes']]
+                self.assertEqual(len(quotes), shard['quotes'])
+                self.assertTrue(all(q['store'] == shard['store'] and q['productType'] == shard['productType'] for q in quotes))
+                ids.extend(q['id'] for q in quotes)
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertEqual(len(ids), 6)
+
+    def test_pack_not_treated_as_nonfoil_single(self):
+        data = {'props': {'pageProps': {'typeId': 1, 'storePath': '/akihabara/buyinglist?id=1', 'data': [
+            {'id': 5, 'rarity': 'Pack', 'name': 'Draft Booster', 'sub_name': '英語', 'series': 'ABC', 'buying_price': 1000},
+            {'id': 6, 'rarity': 'Supply', 'name': 'Sleeves', 'series': '', 'buying_price': 20},
+        ]}}}
+        rows = parse_bigmagic('Magic The Gathering Non Foil<script id="__NEXT_DATA__">' + json.dumps(data) + '</script>')
+        self.assertEqual(len(rows), 1)
+        row = resolve(rows[0], {})
+        self.assertEqual((row['productType'], row['unit'], row['foil'], row['matchStatus']), ('sealed', 'pack', None, 'sealedProduct'))
+
+    def test_bigweb_partial_identity_keeps_every_positive_quote_and_snapshot_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, value in self.fixture().items(): write(name, value, root)
+            catalog = root / 'catalog.jsonl.gz'
+            catalog.write_bytes(gzip.compress(json.dumps({'id': 'exact-bw', 'name': 'Known', 'lang': 'en', 'set': 'abc', 'collector_number': '2', 'finishes': ['foil', 'nonfoil']}).encode()))
+            base = {'store': 'bigweb_online', 'name': 'Known', 'rawSet': 'ABC', 'collectorNumber': '2', 'language': 'EN', 'productType': 'card', 'finish': 'nonfoil', 'foil': False, 'condition': 'NM', 'buyJpy': 900, 'unit': 'card'}
+            snapshot = {'meta': {'snapshotId': 'scan-1', 'completedAt': '2026-12-04T01:00:00Z', 'totalCatalogItems': 4, 'coverage': 'completePublicDirectory'},
+                        'stores': [{'id': 'bigweb_online', 'name': 'BIGWEB'}], 'items': [
+                            {**base, 'id': 'b1'}, {**base, 'id': 'b2', 'finish': 'etched', 'foil': None},
+                            {**base, 'id': 'b3', 'collectorNumber': ''}, {**base, 'id': 'b4', 'buyJpy': 0}]}
+            path = root / 'bigweb-complete.json.gz'; write(path.name, snapshot, root)
+            with contextlib.redirect_stdout(io.StringIO()): manifest = build(root, root / 'out', path, catalog_path=catalog)
+            store = next(s for s in manifest['stores'] if s['id'] == 'bigweb_online')
+            self.assertEqual((store['displayQuotes'], store['verifiedQuotes'], store['catalogItems']), (3, 2, 4))
+            self.assertEqual(store['snapshotId'], 'scan-1')
+            self.assertEqual(store['coverageStatus'], 'snapshotComplete')
+            self.assertEqual(store['exclusions']['nonPositivePrice'], 1)
+            self.assertEqual(store['matchReasons'], {'verified': 2, 'specialFinish': 1})
+            snapshot['meta'].pop('completedAt'); write(path.name, snapshot, root)
+            with self.assertRaisesRegex(ValueError, 'completed directory snapshot'):
+                build(root, root / 'out', path, catalog_path=catalog)
+
+    def test_bigweb_numberless_unique_print_requires_exact_set_name_finish(self):
+        cards = [{'id': 'one', 'name': 'Card', 'lang': 'en', 'set': 'abc', 'collector_number': '53', 'finishes': ['nonfoil', 'foil']}]
+        index, unique = bigweb_indexes(cards, {})
+        row = normalize({'id': 'b1', 'name': 'Card', 'rawSet': 'ABC', 'language': 'JP', 'foil': False, 'comment': '53'})
+        matched = resolve_bigweb(row, index, unique)
+        self.assertEqual((matched['matchStatus'], matched['scryfallId'], matched['collectorNumber']), ('verified', 'one', '53'))
+        for change in ({'rawSet': 'ABC_EX'}, {'rawSet': 'XYZ'}, {'name': 'Other'}, {'finish': 'unknown'}, {'comment': '53 ※部分光沢'}, {'comment': '54'}, {'variant': '別イラスト'}):
+            self.assertNotEqual(resolve_bigweb({**row, **change}, index, unique)['matchStatus'], 'verified')
+
+    def test_bigweb_numberless_matching_counts_japanese_only_art(self):
+        cards = [{'id': 'en-print', 'name': 'Karn', 'lang': 'en', 'set': 'war', 'collector_number': '1', 'finishes': ['nonfoil', 'foil']},
+                 {'id': 'jp-print', 'name': 'Karn', 'lang': 'ja', 'set': 'war', 'collector_number': '1★', 'finishes': ['nonfoil', 'foil']}]
+        index, unique = bigweb_indexes(cards, {})
+        row = normalize({'id': 'b1', 'name': 'Karn', 'rawSet': 'WAR', 'language': 'JP', 'foil': False, 'comment': '1'})
+        self.assertEqual(resolve_bigweb(row, index, unique)['matchStatus'], 'numberMissing')
+        self.assertEqual(resolve_bigweb({**row, 'collectorNumber': '1'}, index, unique)['scryfallId'], 'en-print')
+
+    def test_unknown_and_special_finishes_never_coerce_to_nonfoil(self):
+        self.assertIsNone(normalize({'id': 1, 'finish': 'etched', 'foil': True})['foil'])
+        self.assertEqual(normalize({'id': 1, 'foil': None})['finish'], 'unknown')
+        self.assertEqual(condition('〔NM-〕'), 'PLD')
+        self.assertEqual(condition('〔PR〕'), 'DAMAGED')
+        self.assertEqual(condition('unspecified'), 'unknown')
+
+
+if __name__ == '__main__': unittest.main()

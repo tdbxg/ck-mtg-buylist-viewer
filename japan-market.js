@@ -1,107 +1,265 @@
 (() => {
-  const mode = document.body.dataset.mode;
-  const opportunities = mode === 'opportunities';
+  const opportunities = document.body.dataset.mode === 'opportunities';
   const $ = id => document.getElementById(id);
-  const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const link = value => /^https?:\/\//.test(value || '') ? esc(value) : '#';
-  const fmt = (n, digits=0) => Number(n).toLocaleString('zh-CN',{maximumFractionDigits:digits});
+  const fmt = (n, digits = 0) => Number(n || 0).toLocaleString('zh-CN', {maximumFractionDigits: digits});
   const yen = n => `¥${fmt(n)}`;
-  const time = value => value ? new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) : '时间未提供';
-  let payload, result=[], page=1, scope=opportunities?'live':'all', cached=false;
+  const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '时间未提供';
+  const names = {ck: 'Card Kingdom', hareruya: '晴屋', cardrush: 'Card Rush', bigmagic: 'BIGMAGIC 秋叶原', bigweb_online: 'BIGWEB 线上', toretoku: 'トレトク', dorasuta: '龙星 Dragon Star'};
+  const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', unknown: '语言待确认'};
+  const finishes = {nonfoil: '非闪', foil: '闪卡', etched: '蚀刻闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
+  const conditions = {NM: 'NM / 美品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
+  const units = {card: '张', box: '盒', pack: '包', set: '套', product: '件', unknown: '件'};
+  const PAGE = 30;
+  let payload, manifest, result = [], page = 1, scope = opportunities ? 'live' : 'all', category = 'card';
+  let loadEpoch = 0, directorySaved = false, activeProgress = {loaded: 0, total: 0, failed: [], complete: false, fromSaved: false};
+  const searchIndex = new WeakMap();
   let watched;
   try { watched = new Set(JSON.parse(localStorage.getItem('mtg-japan-market-watch') || '[]')); } catch { watched = new Set(); }
-  const names = {ck:'Card Kingdom',hareruya:'晴屋',cardrush:'Card Rush',bigmagic:'BIGMAGIC 秋叶原',toretoku:'トレトク',dorasuta:'龙星 Dragon Star'};
-  const PAGE = 30;
-  const settings = () => ({feeCny:Math.max(0,Number($('feeCny')?.value || 0)),taxPercent:Math.max(0,Number($('taxPercent')?.value || 0)),ckPayout:Math.max(0,Math.min(100,Number($('ckPayout')?.value || 100)))});
+  const numeric = (id, fallback = 0) => { const v = Number($(id)?.value ?? fallback); return Number.isFinite(v) ? Math.max(0, v) : fallback; };
+  const settings = () => ({feeCny: numeric('feeCny'), taxPercent: numeric('taxPercent'), ckPayout: Math.min(100, numeric('ckPayout', 100))});
+  const shopName = id => names[id] || id;
+  const languageName = code => languages[code] || code || languages.unknown;
+  const unitName = (row, quote = {}) => units[quote.unit || row.unit] || quote.unit || row.unit || (MarketCore.productType(row) === 'sealed' ? '件' : '张');
+  const finishName = row => finishes[MarketCore.finishOf(row)] || finishes.special;
+  const conditionName = value => conditions[value] || value || conditions.unknown;
+  const quoteConditionName = quote => {
+    const raw = String(quote.conditionRaw || '').trim();
+    const normalized = quote.condition || 'unknown';
+    return conditionName(normalized) + (raw && raw.toUpperCase() !== normalized.toUpperCase() ? ` · 原店 ${raw}` : '');
+  };
+  const rowCondition = row => {
+    if (row.sale) return row.sale.condition;
+    const values = new Set((row.quotes || []).map(q => q.condition || 'unknown'));
+    return values.size === 1 ? [...values][0] : values.size > 1 ? 'mixed' : row.condition;
+  };
   const stock = n => n == null ? '库存待确认' : n > 0 ? `有货 ${fmt(n)} 张` : '当前缺货';
-  const finish = row => row.foil == null ? '闪别待核对' : row.foil ? '闪卡' : '非闪';
+  const quota = (row, q) => q.quantity == null ? '回收限额未提供' : Number(q.quantity) === 0 ? '当前暂停回收' : `回收上限 ${fmt(q.quantity)} ${unitName(row, q)}`;
+  const matchReason = status => ({finishUnspecified: '闪别未明确', variantUnverified: '特殊版本待核对', specialFinish: '特殊工艺待核对', ambiguousPrint: '存在多个可能版本', conflictingQuotes: '同版本报价存在冲突', nameUnmatched: '牌名待核对', setUnknown: '系列待核对', sourceEditionUnverified: '重印版本待核对'}[status] || '版本待核对');
+  async function readSaved(url, validate) {
+    try { return {data: await JapanCache.load(url, validate), fromSaved: false}; }
+    catch (error) {
+      const saved = await JapanCache.read(url);
+      if (!saved || !validate(saved)) throw error;
+      return {data: saved, fromSaved: true};
+    }
+  }
+  const loader = MarketCore.createShardLoader(async shard => {
+    const result = await readSaved(shard.url, d => d && Array.isArray(d.items));
+    return {...result.data, fromSaved: result.fromSaved};
+  });
   function identity(row) {
-    return `<div class="identity"><img class="card-art" loading="lazy" data-card-src="${esc(row.image||'')}" alt="${esc(row.name||row.nameJa)}"><div class="identity-text"><h2>${esc(row.cn || row.name || row.nameJa || '待核对牌名')}</h2><p class="cn">${esc(row.cn ? row.name : row.nameJa || '')}</p><div class="tags"><span class="tag">${esc((row.set||'?').toUpperCase())} #${esc(row.collectorNumber||'?')}</span><span class="tag">${row.language==='EN'?'英文':row.language==='JP'?'日文':'语言待核'}</span><span class="tag">${finish(row)}</span></div></div></div>`;
+    const sealed = MarketCore.productType(row) === 'sealed';
+    const image = /^https?:\/\//.test(row.image || '') || /^(?:\.\/)?card-images\//.test(row.image || '') ? row.image : '';
+    const set = row.set || row.rawSet;
+    return `<div class="identity">${image ? `<img class="card-art ${sealed ? 'sealed-art' : ''}" loading="lazy" data-card-src="${esc(image)}" alt="${esc(row.name || row.nameJa || row.rawName)}">` : '<div class="art-placeholder" aria-hidden="true">暂无<br>原图</div>'}<div class="identity-text"><h2>${esc(row.cn || row.name || row.nameJa || row.rawName || '待核对名称')}</h2><p class="cn">${esc(row.cn ? row.name : row.nameJa && row.nameJa !== row.name ? row.nameJa : '')}</p><div class="tags">${set ? `<span class="tag">${esc(String(set).toUpperCase())}${!sealed && row.collectorNumber ? ` #${esc(row.collectorNumber)}` : ''}</span>` : ''}<span class="tag">${esc(languageName(row.language))}</span>${sealed ? `<span class="tag">密封产品 · 按${esc(unitName(row))}报价</span>` : `<span class="tag">${esc(finishName(row))}</span><span class="tag">${esc(conditionName(rowCondition(row)))}</span>`}</div>${sealed && row.specification ? `<p class="specification">${esc(row.specification)}</p>` : ''}</div></div>`;
   }
   function watchButton(id) {
-    return `<button class="watch" data-watch="${esc(id)}" aria-pressed="${watched.has(id)}" aria-label="关注此记录">${watched.has(id)?'★ 已关注':'☆ 关注'}</button>`;
+    return `<button class="watch" data-watch="${esc(id)}" aria-pressed="${watched.has(id)}" aria-label="关注此记录">${watched.has(id) ? '★ 已关注' : '☆ 关注'}</button>`;
   }
   function buyCard(row) {
-    const selected = $('buyer').value;
-    const quotes = row.quotes.filter(q=>!selected || q.store===selected).sort((a,b)=>b.priceJpy-a.priceJpy);
-    const best = Math.max(...quotes.map(q=>q.priceJpy));
-    return `<article class="quote-card">${identity(row)}<ul class="quote-list">${quotes.map(q=>`<li><div><span class="shop-name">${esc(names[q.store])}</span><small>${MarketCore.fresh(q.capturedAt,24)?'近期采集':'历史报价'} · ${time(q.capturedAt)}</small>${!q.verified?'<span class="tag warn">版本 / 闪别待核对</span>':''}</div><div><div class="price ${q.priceJpy===best?'best':''}">${yen(q.priceJpy)}</div><a href="${link(q.url)}" target="_blank" rel="noreferrer">店铺回收清单 ↗</a></div></li>`).join('')}</ul><div class="card-footer"><small class="note">${quotes.some(q=>!q.verified)?'含待核对报价 · 请核对原店版本':quotes.length>1?'同版本 · 同语言对照':'公开回收参考价'}</small>${watchButton(row.key)}</div></article>`;
+    const quotes = [...row.quotes].sort((a, b) => b.priceJpy - a.priceJpy);
+    const best = Math.max(...quotes.filter(q => q.quantity == null || q.quantity > 0).map(q => q.priceJpy));
+    const sealed = MarketCore.productType(row) === 'sealed';
+    return `<article class="quote-card">${identity(row)}<ul class="quote-list">${quotes.map(q => `<li><div><span class="shop-name">${esc(shopName(q.store))}</span><small>${MarketCore.fresh(q.capturedAt, 24) ? '近期采集' : '历史报价'} · ${time(q.capturedAt)}</small><small>${esc(quota(row, q))}</small>${!sealed && !q.verified ? `<span class="tag warn">${esc(matchReason(q.matchStatus))}</span>` : ''}${sealed ? '<span class="tag">原店密封产品报价</span>' : `<div class="tags"><span class="tag">${esc(quoteConditionName(q))}</span><span class="tag">${esc(finishName(q))}</span></div>`}</div><div><div class="price ${q.priceJpy === best ? 'best' : ''}">${yen(q.priceJpy)}${sealed ? `<small>／${esc(unitName(row, q))}</small>` : ''}</div><a href="${link(q.url)}" target="_blank" rel="noreferrer">查看原店报价 ↗</a></div></li>`).join('')}</ul><div class="card-footer"><small class="note">${sealed ? '保留原店规格 · 不拆盒换算' : quotes.some(q => !q.verified) ? '原始报价保留 · 待核对项不算差价' : quotes.length > 1 ? '同版本 · 同语言；品相见各店报价' : '公开回收参考价'}</small>${watchButton(row.key)}</div></article>`;
   }
   function routeCard(row) {
     const c = row.calculation;
-    const original = q => q.currency==='USD' ? `$${fmt(q.originalPrice,2)} ≈ ${yen(q.priceJpy)}` : yen(q.priceJpy);
-    return `<article class="route">${identity(row)}<div class="step"><span class="step-label">买入 · NM 售价</span><span class="shop-name">${esc(names[row.sale.store])}</span><div class="amount">${original(row.sale)}</div><small>${stock(row.sale.quantity)} · ${time(row.sale.capturedAt)}</small><a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · 现金回收</span><span class="shop-name">${esc(names[row.buy.store])}</span><div class="amount">${original(row.buy)}</div><small>${row.buy.quantity==null?'回收限额未提供':`回收上限 ${fmt(row.buy.quantity)} 张`} · ${time(row.buy.capturedAt)}</small><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent,1)}% · 约 ¥${fmt(c.net*payload.meta.jpyCny,2)} 人民币</span></div><div class="route-status ${c.recent?'good':''}">${c.recent?'有货 · 近期报价':esc(c.reasons.join(' / '))}${row.buy.store==='ck'?` · CK 按 ${settings().ckPayout}% 估算`:''}</div>${watchButton(row.id)}</div></article>`;
+    const original = q => q.currency === 'USD' ? `$${fmt(q.originalPrice, 2)} ≈ ${yen(q.priceJpy)}` : yen(q.priceJpy);
+    return `<article class="route">${identity(row)}<div class="step"><span class="step-label">买入 · NM 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small>${stock(row.sale.quantity)} · ${time(row.sale.capturedAt)}</small><a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))} · ${time(row.buy.capturedAt)}</small><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.recent ? 'good' : ''}">${c.recent ? '有货 · 近期报价' : esc(c.reasons.join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
+  }
+  function coverageName(source) {
+    const value = source.coverageStatus || source.status;
+    if (['collecting', 'in_progress', 'pending'].includes(value)) return '全目录采集中';
+    if (['complete', 'full', 'full_catalog'].includes(value)) return '完整公开目录';
+    if (value === 'snapshotComplete') return '已纳入完整快照';
+    if (['selected', 'curated', 'selected_list'].includes(value)) return '公开精选清单';
+    if (value === 'unavailable') return '暂未接入';
+    if (value === 'retained') return '更新失败 · 保留上次';
+    if (value === 'partial') return '部分覆盖';
+    return source.coverage?.includes('精选') || source.coverage?.includes('非闪清单') ? '公开精选清单' : '已发布回收清单';
+  }
+  function sourceProgress(source) {
+    const p = source.progress;
+    if (!p) return '';
+    if (p.totalPages || p.pagesTotal) return `已读取 ${fmt(p.completedPages ?? p.pagesCompleted ?? p.pagesDone ?? 0)} / ${fmt(p.totalPages ?? p.pagesTotal)} 页`;
+    if (p.categories) {
+      const categories = Array.isArray(p.categories) ? p.categories : Object.values(p.categories);
+      const total = categories.reduce((n, c) => n + Number(c.totalPages || c.pagesTotal || c.pageCount || 0), 0);
+      const done = categories.reduce((n, c) => n + Number(c.completedPages ?? c.pagesCompleted ?? c.pagesDone ?? (c.nextPage ? c.nextPage - 1 : 0)), 0);
+      if (total) return `已读取 ${fmt(done)} / ${fmt(total)} 页`;
+    }
+    return '';
+  }
+  function categoryCount(source) {
+    if (opportunities) return Number(source.cardQuotes ?? source.validQuotes ?? source.displayQuotes ?? 0);
+    return Number(category === 'sealed' ? source.sealedQuotes || 0 : source.cardQuotes ?? source.displayQuotes ?? 0);
   }
   function renderSources() {
-    $('sources').innerHTML = payload.stores.map(s=>`<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value===s.id}" ${!s.displayQuotes?'disabled':''}><span class="shop"><i class="dot ${s.status==='unavailable'?'off':s.status==='partial'||s.status==='retained'?'warn':''}"></i>${esc(s.name)}</span><strong>${s.displayQuotes?fmt(s.displayQuotes):'待接入'}</strong><small>${s.status==='unavailable'?'公开接口暂不可读':s.status==='retained'?'本次更新失败 · 保留上次数据':'条回收报价 · '+time(s.capturedAt)}</small></button>`).join('');
-    $('sourceDetails').innerHTML = payload.stores.map(s=>`<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(s.coverage)}。${fmt(s.verifiedQuotes||0)} 条版本已核对${s.sourceUpdatedAt===null?'；店铺未提供更新时间，显示的是采集时间':''}。</p>`).join('');
+    if (!payload) return;
+    $('sources').innerHTML = payload.stores.map(s => {
+      const count = categoryCount(s), progress = sourceProgress(s);
+      const noSealed = !opportunities && category === 'sealed' && !count;
+      const coverage = noSealed ? '暂无密封公开报价' : coverageName(s);
+      const warning = ['partial', 'retained', 'collecting', 'pending', 'in_progress'].includes(s.coverageStatus || s.status);
+      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed ? '0' : progress || /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span><small>${!opportunities && category === 'sealed' ? '原店规格 · 盒 / 包 / 套分别计价' : `${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}`}</small><small>${progress ? esc(progress) : time(s.capturedAt)}</small></button>`;
+    }).join('');
+    $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间，显示采集时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
+    if (!opportunities) {
+      $('cardQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.cardQuotes ?? s.displayQuotes ?? 0), 0));
+      $('sealedQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.sealedQuotes || 0), 0));
+    }
+  }
+  function populateStores() {
+    const current = $('buyer').value;
+    for (const source of payload.stores) names[source.id] = source.name;
+    $('buyer').innerHTML = '<option value="">全部回收店铺</option>' + payload.stores.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('') + (opportunities ? '<option value="ck">Card Kingdom</option>' : '');
+    if ([...$('buyer').options].some(x => x.value === current)) $('buyer').value = current;
+  }
+  function populateLanguages() {
+    if (opportunities) return;
+    const select = $('language'), current = select.value;
+    const codes = new Set(['EN', 'JP', ...[...select.options].map(x => x.value), ...payload.items.map(x => x.language || 'unknown')]);
+    codes.delete(''); codes.delete('unknown');
+    select.innerHTML = '<option value="">全部语言</option>' + [...codes].map(code => `<option value="${esc(code)}">${esc(languageName(code))}</option>`).join('') + '<option value="unknown">语言待确认</option>';
+    select.value = current;
+  }
+  function updateStatus() {
+    if (!payload) return;
+    const base = `${directorySaved ? '更新失败，使用已保存目录 · ' : ''}汇总生成 ${time(payload.meta.generatedAt)} · ${payload.stores.filter(s => (s.validQuotes ?? s.displayQuotes) > 0).length} 家日本店铺已有报价`;
+    $('status').textContent = opportunities ? `${base} · 1 USD ≈ ${fmt(payload.meta.usdJpy, 2)} JPY` : base;
+    $('status').classList.toggle('error', directorySaved || Boolean(activeProgress.failed.length));
+    if (!opportunities) {
+      const p = activeProgress, store = $('buyer').value;
+      const scopeText = store ? shopName(store) : '全部店铺';
+      $('loadProgress').hidden = p.complete && !p.fromSaved;
+      $('loadProgress').classList.toggle('error', Boolean(p.failed.length));
+      $('loadProgress').textContent = p.failed.length ? `${scopeText}有 ${p.failed.length} 个报价分片暂未加载；当前结果不完整，可点“刷新报价”重试。` : p.complete ? '已读取所选范围；部分报价使用本机保存的数据。' : `正在载入${scopeText}的${category === 'sealed' ? '密封产品' : '单卡'}报价：${p.loaded} / ${p.total} 个分片。当前结果尚未完整。`;
+      $('resultNote').textContent = p.complete ? (category === 'sealed' ? '已加载所选范围 · 价格按原商品盒 / 包 / 套计算' : '已加载所选范围 · 待核对报价也会保留') : '部分结果 · 所选范围尚未加载完成';
+      $('resultLabel').textContent = category === 'sealed' ? '个原店密封商品' : '个版本 / 原店商品';
+    }
+  }
+  function matchesQuery(row, tokens) {
+    if (!tokens.length) return true;
+    if (!searchIndex.has(row)) searchIndex.set(row, MarketCore.searchText(row));
+    const text = searchIndex.get(row); return tokens.every(token => text.includes(token));
   }
   function filter() {
     if (!payload) return;
-    const query=$('search').value, buyer=$('buyer').value, sort=$('sort').value;
-    let rows=payload.items.filter(r=>MarketCore.search(r,query));
-    const finishFilter=$('finish').value;
-    if(finishFilter) rows=rows.filter(r=>finishFilter==='unknown'?r.foil==null:finishFilter==='foil'?r.foil===true:r.foil===false);
+    const tokens = $('search').value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean), buyer = $('buyer').value, sort = $('sort').value;
+    const finish = $('finish').value;
+    let rows = payload.items.filter(row => matchesQuery(row, tokens));
     if (opportunities) {
-      rows=rows.filter(r=>(!buyer||r.buy.store===buyer)&&(!$('seller').value||r.sale.store===$('seller').value));
-      rows=rows.map(r=>({...r,calculation:MarketCore.calculate(r,settings(),payload.meta)})).filter(r=>r.calculation.net>Math.max(0,Number($('minimum').value||0)));
-      const live=rows.filter(r=>r.calculation.recent).length;
-      $('scopeAll').textContent=fmt(rows.length);$('scopeLive').textContent=fmt(live);$('scopeReview').textContent=fmt(rows.length-live);
-      rows=rows.filter(r=>scope==='all'||(scope==='live'?r.calculation.recent:!r.calculation.recent));
-      rows.sort((a,b)=>sort==='percent'?b.calculation.percent-a.calculation.percent:sort==='cost'?a.calculation.cost-b.calculation.cost:b.calculation.net-a.calculation.net);
+      rows = rows.filter(r => MarketCore.eligibleOpportunity(r) && (!finish || MarketCore.finishOf(r) === finish) && (!buyer || r.buy.store === buyer) && (!$('seller').value || r.sale.store === $('seller').value));
+      rows = rows.map(r => ({...r, calculation: MarketCore.calculate(r, settings(), payload.meta)})).filter(r => Number.isFinite(r.calculation.net) && r.calculation.net > numeric('minimum'));
+      const live = rows.filter(r => r.calculation.recent).length;
+      $('scopeAll').textContent = fmt(rows.length); $('scopeLive').textContent = fmt(live); $('scopeReview').textContent = fmt(rows.length - live);
+      rows = rows.filter(r => scope === 'all' || (scope === 'live' ? r.calculation.recent : !r.calculation.recent));
+      rows.sort((a, b) => sort === 'percent' ? b.calculation.percent - a.calculation.percent : sort === 'cost' ? a.calculation.cost - b.calculation.cost : b.calculation.net - a.calculation.net);
     } else {
-      rows=rows.filter(r=>(!$('language').value||r.language===$('language').value)&&r.quotes.some(q=>!buyer||q.store===buyer));
-      if ($('multiple').checked) rows=rows.filter(r=>new Set(r.quotes.map(q=>q.store)).size>1);
-      if ($('verified').checked) rows=rows.filter(r=>r.quotes.some(q=>(!buyer||q.store===buyer)&&q.verified));
-      if ($('recent').checked) rows=rows.filter(r=>r.quotes.some(q=>(!buyer||q.store===buyer)&&MarketCore.fresh(q.capturedAt,24)));
-      const max=r=>Math.max(...r.quotes.filter(q=>!buyer||q.store===buyer).map(q=>q.priceJpy));
-      rows.sort((a,b)=>sort==='name'?String(a.name).localeCompare(String(b.name)):sort==='buyAsc'?max(a)-max(b):max(b)-max(a));
+      const condition = $('condition').value, lang = $('language').value;
+      rows = rows.filter(r => MarketCore.productType(r) === category && (!lang || (r.language || 'unknown') === lang));
+      rows = rows.map(r => ({...r, quotes: r.quotes.filter(q => (!buyer || q.store === buyer) && (category === 'sealed' || ((!finish || MarketCore.finishOf(q) === finish) && (!condition || (q.condition || 'unknown') === condition))) && (category === 'sealed' || !$('verified').checked || q.verified) && (!$('recent').checked || MarketCore.fresh(q.capturedAt, 24)))})).filter(r => r.quotes.length);
+      if (category === 'card' && $('multiple').checked) rows = rows.filter(r => new Set(r.quotes.map(q => q.store)).size > 1);
+      const max = r => Math.max(...r.quotes.map(q => q.priceJpy));
+      rows.sort((a, b) => sort === 'name' ? String(a.name || a.nameJa).localeCompare(String(b.name || b.nameJa)) : sort === 'buyAsc' ? max(a) - max(b) : max(b) - max(a));
     }
-    if ($('watched').checked) rows=rows.filter(r=>watched.has(r.id||r.key));
-    result=rows;page=Math.min(page,Math.max(1,Math.ceil(rows.length/PAGE)));render();renderSources();
+    if ($('watched').checked) rows = rows.filter(r => watched.has(r.id || r.key));
+    result = rows; page = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE))); render(); updateStatus();
   }
   function render() {
-    $('resultCount').textContent=fmt(result.length);
-    $('results').innerHTML=result.slice((page-1)*PAGE,page*PAGE).map(opportunities?routeCard:buyCard).join('');
-    $('empty').hidden=result.length>0;
-    for (const img of $('results').querySelectorAll('[data-card-src]')) {
-      if (img.dataset.cardSrc) CardImages.attach(img,img.dataset.cardSrc); else img.hidden=true;
+    $('resultCount').textContent = fmt(result.length);
+    $('results').innerHTML = result.slice((page - 1) * PAGE, page * PAGE).map(opportunities ? routeCard : buyCard).join('');
+    $('empty').hidden = result.length > 0;
+    $('empty').querySelector('strong').textContent = !opportunities && !activeProgress.complete ? '暂未找到符合条件的记录' : '没有符合条件的记录';
+    $('empty').querySelector('span').textContent = !opportunities && !activeProgress.complete ? '报价仍在载入，完整结果会继续更新。' : category === 'sealed' && !opportunities ? '该范围暂未发布密封产品报价，或没有符合筛选的商品。' : '试试减少筛选条件，或切换报价范围。';
+    for (const img of $('results').querySelectorAll('[data-card-src]')) CardImages.attach(img, img.dataset.cardSrc);
+    for (const el of document.querySelectorAll('[data-page-label]')) el.textContent = `${page} / ${Math.max(1, Math.ceil(result.length / PAGE))}`;
+    for (const el of document.querySelectorAll('[data-page]')) el.disabled = el.dataset.page === 'prev' ? page === 1 : page * PAGE >= result.length;
+    $('export').disabled = result.length === 0;
+  }
+  async function loadSelection() {
+    if (!payload || opportunities) return;
+    page = 1;
+    for (const el of document.querySelectorAll('[data-product]')) el.setAttribute('aria-pressed', String(el.dataset.product === category));
+    for (const el of document.querySelectorAll('[data-card-filter]')) el.hidden = category === 'sealed';
+    renderSources();
+    if (!manifest) { activeProgress = {loaded: 1, total: 1, failed: [], complete: true, fromSaved: directorySaved}; filter(); return; }
+    try {
+      const chosen = MarketCore.selectShards(manifest, category, $('buyer').value);
+      await loader.load(chosen, state => {
+        payload.items = state.items; activeProgress = state;
+        populateLanguages(); filter();
+      });
+    } catch (error) {
+      activeProgress = {loaded: 0, total: 1, failed: ['manifest'], complete: false, fromSaved: false};
+      payload.items = []; filter(); console.error(error);
     }
-    for(const el of document.querySelectorAll('[data-page-label]')) el.textContent=`${page} / ${Math.max(1,Math.ceil(result.length/PAGE))}`;
-    for(const el of document.querySelectorAll('[data-page]')) el.disabled=el.dataset.page==='prev'?page===1:page*PAGE>=result.length;
   }
   async function load() {
-    $('refresh').disabled=true;$('status').textContent='正在读取最新已发布报价…';$('status').classList.remove('error');
-    const url=opportunities?'./japan-opportunities.json.gz':'./japan-market.json.gz';
+    const epoch = ++loadEpoch; loader.cancel();
+    $('refresh').disabled = true; $('status').textContent = '正在读取最新已发布目录…'; $('status').classList.remove('error');
     try {
-      try {payload=await JapanCache.load(url,d=>Array.isArray(d.items)&&Array.isArray(d.stores)&&d.meta);cached=false;}
-      catch(error){const saved=await JapanCache.read(url);if(!saved)throw error;payload=saved;cached=true;}
-      if (!$('buyer').options.length||$('buyer').options.length===1) {
-        $('buyer').innerHTML='<option value="">全部回收店铺</option>'+payload.stores.filter(s=>s.displayQuotes>0).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')+(opportunities?'<option value="ck">Card Kingdom</option>':'');
+      if (opportunities) {
+        const result = await readSaved('./japan-opportunities.json.gz', d => d && Array.isArray(d.items) && Array.isArray(d.stores) && d.meta);
+        if (epoch !== loadEpoch) return;
+        payload = result.data; directorySaved = result.fromSaved; manifest = null;
+        activeProgress = {loaded: 1, total: 1, failed: [], complete: true, fromSaved: result.fromSaved};
+        populateStores(); renderSources(); filter();
+      } else {
+        let result;
+        try { result = await readSaved('./japan-market-manifest.json', d => d && Number(d.schemaVersion ?? d.meta?.schemaVersion) === 2 && Array.isArray(d.stores) && Array.isArray(d.shards) && d.meta); }
+        catch (error) {
+          // A previous published site may not yet have the shard manifest.
+          result = await readSaved('./japan-market.json.gz', d => d && Array.isArray(d.items) && Array.isArray(d.stores) && d.meta);
+        }
+        if (epoch !== loadEpoch) return;
+        directorySaved = result.fromSaved;
+        manifest = Array.isArray(result.data.shards) ? result.data : null;
+        payload = manifest ? {meta: manifest.meta, stores: manifest.stores, items: []} : result.data;
+        if (manifest) loader.retain(manifest.shards.map(s => s.url));
+        populateStores(); renderSources(); updateStatus();
+        await loadSelection();
       }
-      $('status').textContent=`${cached?'更新失败，正在显示已保存数据 · ':''}汇总生成 ${time(payload.meta.generatedAt)} · ${payload.stores.filter(s=>s.displayQuotes>0).length} 家日本店铺已接入${opportunities?` · 1 USD ≈ ${fmt(payload.meta.usdJpy,2)} JPY`:''}`;
-      $('status').classList.toggle('error',cached);
-      $('fxNote').textContent=opportunities?`汇率时间 ${time(payload.meta.fxSourceAt)}。当前销售来源：CK、晴屋；其他店铺暂接入回收价。未填写的运费、税费等尚未扣除；库存与最终回收价以店铺核验为准。`:'每家店铺的覆盖范围和采集时间单独标注。历史报价不会因刷新页面变成新报价。';
-      filter();
-    } catch(error){$('status').textContent='数据加载失败，请稍后点“刷新报价”重试。';$('status').classList.add('error');console.error(error);}
-    finally{$('refresh').disabled=false;}
+      $('fxNote').textContent = opportunities ? `汇率时间 ${time(payload.meta.fxSourceAt)}。仅比较同版本、同语言、同闪别的 NM 单卡。未填写的运费、税费等尚未扣除；最终库存与回收条件以店铺核验为准。` : '数量按原店报价统计，不等于独立卡牌数量。采集时间、版本核对与回收限额分别保留；刷新不会把历史报价变成新报价。';
+    } catch (error) {
+      if (epoch !== loadEpoch) return;
+      $('status').textContent = '目录加载失败，请稍后点“刷新报价”重试。'; $('status').classList.add('error'); console.error(error);
+    } finally { if (epoch === loadEpoch) $('refresh').disabled = false; }
   }
-  for(const input of document.querySelectorAll('.cost-grid input')) input.addEventListener('input',()=>{page=1;filter();});
   let debounce;
-  $('search').addEventListener('input',()=>{clearTimeout(debounce);debounce=setTimeout(()=>{page=1;filter();},180);});
-  for(const input of document.querySelectorAll('.workspace input:not(#search),.workspace select')) input.addEventListener('change',()=>{page=1;filter();});
-  document.addEventListener('click',event=>{
-    const store=event.target.closest('[data-store]');if(store){$('buyer').value=$('buyer').value===store.dataset.store?'':store.dataset.store;page=1;filter();}
-    const tab=event.target.closest('[data-scope]');if(tab){scope=tab.dataset.scope;document.querySelectorAll('[data-scope]').forEach(x=>x.setAttribute('aria-pressed',String(x===tab)));page=1;filter();}
-    const pager=event.target.closest('[data-page]');if(pager&&!pager.disabled){page+=pager.dataset.page==='next'?1:-1;render();$('resultCount').scrollIntoView({block:'start',behavior:'smooth'});}
-    const watch=event.target.closest('[data-watch]');if(watch){let id=watch.dataset.watch;watched.has(id)?watched.delete(id):watched.add(id);try{localStorage.setItem('mtg-japan-market-watch',JSON.stringify([...watched]));}catch{}filter();}
+  $('search').addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(() => { page = 1; filter(); }, 180); });
+  for (const input of document.querySelectorAll('.workspace input:not(#search), .workspace select')) input.addEventListener('change', () => {
+    page = 1;
+    if (!opportunities && input.id === 'buyer') loadSelection(); else { filter(); if (input.id === 'buyer') renderSources(); }
   });
-  $('clearFilters').addEventListener('click',()=>{document.querySelector('.workspace form').reset();scope=opportunities?'live':'all';page=1;document.querySelectorAll('[data-scope]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.scope===scope)));filter();});
-  $('refresh').addEventListener('click',load);
-  $('export').addEventListener('click',()=>{
-    const quote=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
-    const rows=opportunities?[['牌名','系列','编号','语言','闪别','买入店铺','售价JPY','回收店铺','回收价JPY','已填费用后JPY','状态','售价时间','回收时间','售价库存','回收上限','每张费用CNY','额外成本百分比','CK回收百分比','汇率时间','买入来源','回收来源'],...result.map(r=>[r.name,r.set,r.collectorNumber,r.language,finish(r),names[r.sale.store],r.sale.priceJpy,names[r.buy.store],r.buy.priceJpy,r.calculation.net.toFixed(2),r.calculation.reasons.join(' / ')||'有货近期',r.sale.capturedAt,r.buy.capturedAt,r.sale.quantity,r.buy.quantity,settings().feeCny,settings().taxPercent,settings().ckPayout,payload.meta.fxSourceAt,r.sale.url,r.buy.url])]:[['牌名','系列','编号','语言','闪别','店铺','回收价JPY','版本核对','采集时间','来源'],...result.flatMap(r=>r.quotes.filter(q=>!$('buyer').value||q.store===$('buyer').value).map(q=>[r.name,r.set,r.collectorNumber,r.language,finish(r),names[q.store],q.priceJpy,q.verified?'已核对':'待核对',q.capturedAt,q.url]))];
-    const blob=new Blob(['\ufeff'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=opportunities?'跨店差价.csv':'日本店铺回收价.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  for (const input of document.querySelectorAll('.cost-grid input')) input.addEventListener('input', () => { page = 1; filter(); });
+  document.addEventListener('click', event => {
+    const store = event.target.closest('[data-store]');
+    if (store) { $('buyer').value = $('buyer').value === store.dataset.store ? '' : store.dataset.store; page = 1; opportunities ? (filter(), renderSources()) : loadSelection(); }
+    const product = event.target.closest('[data-product]');
+    if (product) { category = product.dataset.product; loadSelection(); }
+    const tab = event.target.closest('[data-scope]');
+    if (tab) { scope = tab.dataset.scope; document.querySelectorAll('[data-scope]').forEach(x => x.setAttribute('aria-pressed', String(x === tab))); page = 1; filter(); }
+    const pager = event.target.closest('[data-page]');
+    if (pager && !pager.disabled) { page += pager.dataset.page === 'next' ? 1 : -1; render(); $('resultCount').scrollIntoView({block: 'start', behavior: 'smooth'}); }
+    const watch = event.target.closest('[data-watch]');
+    if (watch) { const id = watch.dataset.watch; watched.has(id) ? watched.delete(id) : watched.add(id); try { localStorage.setItem('mtg-japan-market-watch', JSON.stringify([...watched])); } catch {} filter(); }
+  });
+  $('clearFilters').addEventListener('click', () => {
+    document.querySelector('.workspace form').reset(); scope = opportunities ? 'live' : 'all'; page = 1;
+    document.querySelectorAll('[data-scope]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.scope === scope)));
+    opportunities ? (filter(), renderSources()) : loadSelection();
+  });
+  $('refresh').addEventListener('click', load);
+  $('export').addEventListener('click', () => {
+    const quote = value => '"' + String(value ?? '').replace(/^\s*[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+    const complete = opportunities || activeProgress.complete;
+    const coverage = complete ? '所选范围已加载' : '部分结果：所选范围未加载完整';
+    const rows = opportunities ? [['牌名', '系列', '编号', '语言', '闪别', '买入店铺', '售价JPY', '回收店铺', '回收价JPY', '已填费用后JPY', '状态', '售价时间', '回收时间', '售价库存', '回收上限', '每张费用CNY', '额外成本百分比', 'CK回收百分比', '汇率时间', '买入来源', '回收来源'], ...result.map(r => [r.name, r.set, r.collectorNumber, r.language, finishName(r), shopName(r.sale.store), r.sale.priceJpy, shopName(r.buy.store), r.buy.priceJpy, r.calculation.net.toFixed(2), r.calculation.reasons.join(' / ') || '有货近期', r.sale.capturedAt, r.buy.capturedAt, r.sale.quantity, r.buy.quantity, settings().feeCny, settings().taxPercent, settings().ckPayout, payload.meta.fxSourceAt, r.sale.url, r.buy.url])] : [['产品类型', '原店商品编号', '牌名或产品名', '系列', '编号', '语言', '闪别', '品相', '原店品相', '单位', '店铺', '回收价JPY', '回收限额', '版本核对', '采集时间', '来源', '导出覆盖'], ...result.flatMap(r => r.quotes.map(q => [MarketCore.productType(r) === 'sealed' ? '密封' : '单卡', q.sourceProductId || r.sourceProductId, r.name || r.nameJa || r.rawName, r.set || r.rawSet, r.collectorNumber, r.language, MarketCore.productType(r) === 'sealed' ? '' : finishName(q), MarketCore.productType(r) === 'sealed' ? '' : conditionName(q.condition), q.conditionRaw || '', unitName(r, q), shopName(q.store), q.priceJpy, q.quantity, q.verified ? '已核对' : MarketCore.productType(r) === 'sealed' ? '原店密封报价' : matchReason(q.matchStatus), q.capturedAt, q.url, coverage]))];
+    const blob = new Blob(['\ufeff' + rows.map(r => r.map(quote).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = opportunities ? '跨店差价.csv' : `日本店铺${category === 'sealed' ? '密封产品' : '单卡回收价'}${complete ? '' : '-部分结果'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   load();
 })();

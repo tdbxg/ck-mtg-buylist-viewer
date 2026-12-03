@@ -15,7 +15,7 @@ from build_hareruya_opportunities import name_key, number, SPECIAL
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
-    'bigmagic': {'name': 'BIGMAGIC 秋叶原', 'url': 'https://stores.bigmagic.net/akihabara/buyinglist?id=1', 'coverage': '秋叶原店公开非闪清单，不代表全店目录'},
+    'bigmagic': {'name': 'BIGMAGIC 秋叶原', 'url': 'https://stores.bigmagic.net/akihabara/buyinglist?id=1', 'coverage': '秋叶原公开清单：非闪单卡及密封产品，不代表线上全目录'},
     'toretoku': {'name': 'トレトク', 'url': 'https://kaitori-toretoku.jp/buypricelist/mtg', 'coverage': '官方精选回收清单，不代表全店目录'},
 }
 ALIASES = {'2ED': '2ed', '3ED': '3ed', '4ED': '4ed', '5ED': '5ed', '6ED': '6ed', '7ED': '7ed', '8ED': '8ed', '9ED': '9ed', '10ED': '10e'}
@@ -30,16 +30,23 @@ def parse_bigmagic(page):
         raise ValueError('Wrong store or product type')
     result = []
     for row in data['data']:
-        if row.get('rarity') in ('Pack', 'Box', 'Set', 'Supply') or not row.get('buying_price'):
+        if row.get('rarity') == 'Supply' or not row.get('buying_price'):
             continue
+        sealed = row.get('rarity') in ('Pack', 'Box', 'Set')
         text = str(row.get('sub_name', ''))
         langs = ['JP', 'EN'] if '日・英' in text else ['EN'] if '英語' in text else ['JP'] if '日本語' in text else []
         parts = re.split(r'\s*(?<!/)/(?!/)\s*', str(row['name']), maxsplit=1)
         for lang in langs or ['unknown']:
-            result.append({'id': str(row['id']) + '-' + lang, 'name': parts[-1] if len(parts) > 1 else '',
+            result.append({'id': str(row['id']) + '-' + lang, 'sourceProductId': str(row['id']),
+                           'productType': 'sealed' if sealed else 'card',
+                           'unit': str(row['rarity']).lower() if sealed else 'card',
+                           'condition': 'unknown' if sealed else 'NM', 'conditionRaw': '',
+                           'conditionBasis': 'Official standard buylist baseline' if not sealed else 'Sealed product; condition not specified',
+                           'finish': 'not_applicable' if sealed else 'nonfoil',
+                           'name': parts[-1] if len(parts) > 1 else (str(row['name']) if sealed else ''),
                            'nameJa': parts[0], 'rawName': row['name'], 'rawSet': row['series'],
                            'collectorNumber': str(row.get('card_number') or '').strip('- '), 'language': lang,
-                           'foil': False, 'finishEvidence': 'Official Magic The Gathering Non Foil heading',
+                           'foil': None if sealed else False, 'finishEvidence': 'Sealed product' if sealed else 'Official Magic The Gathering Non Foil heading',
                            'variant': text, 'comment': row.get('comment', ''), 'buyJpy': int(row['buying_price']), 'image': ''})
     return result
 
@@ -76,6 +83,8 @@ def index_prints(cards, aliases):
 
 
 def resolve(row, index):
+    if row.get('productType') == 'sealed':
+        return {**row, 'set': row.get('rawSet', '').lower(), 'matchStatus': 'sealedProduct'}
     raw_set = row['rawSet']; base = raw_set.split('-', 1)[0]
     code = ALIASES.get(base, base.lower())
     candidates = index.get(code, [])
@@ -101,7 +110,7 @@ def resolve(row, index):
     status = 'verified' if foil is not None and row['language'] in ('EN', 'JP') else 'finishUnspecified'
     images = card.get('image_uris') or (card.get('card_faces') or [{}])[0].get('image_uris') or {}
     return {**row, 'set': code, 'collectorNumber': str(card['collector_number']), 'scryfallId': card['id'],
-            'name': card['name'], 'foil': foil, 'image': images.get('normal') or row.get('image'),
+            'name': card['name'], 'foil': foil, 'sourceImage': row.get('sourceImage') or row.get('image'), 'image': images.get('normal') or row.get('image'),
             'matchStatus': status, 'matchEvidence': 'Official complete print catalog: exact set, name, number or unique printing, and finish'}
 
 
@@ -133,12 +142,22 @@ def collect(from_dir=None):
             page = raw.decode('utf-8')
             rows = (parse_bigmagic if sid == 'bigmagic' else parse_toretoku)(page)
             if len(rows) < 10: raise ValueError('Unexpected empty or truncated list; retaining last success')
+            counts = {}
+            if sid == 'bigmagic':
+                raw_rows = json.loads(re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page, re.S)[1])['props']['pageProps']['data']
+                counts = {'catalogItems': len(raw_rows), 'exclusions': {
+                    'nonCardSupply': sum(r.get('rarity') == 'Supply' for r in raw_rows),
+                    'nonPositivePrice': sum(r.get('rarity') != 'Supply' and not r.get('buying_price') for r in raw_rows)}}
             for row in rows:
                 items.append({**resolve(row, index), 'store': sid, 'capturedAt': captured,
                               'sourceUpdatedAt': None, 'sourceUrl': source['url'], 'sourceSha256': hashlib.sha256(raw).hexdigest()})
             stores.append({'id': sid, **source, 'status': 'ok', 'checkedAt': at, 'capturedAt': captured,
                            'rows': len(rows), 'verified': sum(r['matchStatus'] == 'verified' for r in items if r['store'] == sid),
-                           'sourceUpdatedAt': None})
+                           'cardQuotes': sum(r.get('productType', 'card') == 'card' for r in rows),
+                           'sealedQuotes': sum(r.get('productType') == 'sealed' for r in rows),
+                           'catalogItems': len({r.get('sourceProductId', r['id']) for r in rows}),
+                           'coverageStatus': 'curated',
+                           'sourceUpdatedAt': None, **counts})
         except Exception as error:
             items.extend(previous_rows)
             stores.append({**old, 'id': sid, **source, 'status': 'retained' if previous_rows else 'unavailable',

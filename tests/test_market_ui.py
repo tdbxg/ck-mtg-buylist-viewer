@@ -45,3 +45,94 @@ CardImages.ready.then(()=>{
 """
         result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_partial_shards_merge_without_double_counting_and_ignore_stale_selection(self):
+        script = r"""
+const assert=require('node:assert/strict');
+const core=require('./market-core.js');
+(async()=>{
+ const card={key:'print|0|EN',name:'Card',productType:'card',quotes:[{id:'store-a:1',store:'store-a',priceJpy:100}]};
+ const other={...card,quotes:[{id:'store-b:2',store:'store-b',priceJpy:200}]};
+ const merged=core.mergeRows([[card],[card,other]]);
+ assert.equal(merged.length,1);assert.equal(merged[0].quotes.length,2);assert.equal(card.quotes.length,1);
+ const sealed={...card,key:'store-a:box',productType:'sealed',quotes:[{id:'store-a:box',priceJpy:10000}]};
+ const old={url:'japan-data/store-a-card-0000000000000001.json.gz'};
+ const current={url:'japan-data/store-a-sealed-0000000000000002.json.gz'};
+ let resolveOld,oldCalls=0,newCalls=0;
+ const loader=core.createShardLoader(async shard=>{
+  if(shard.url===old.url){oldCalls++;return await new Promise(resolve=>{resolveOld=resolve;});}
+  newCalls++;return {items:[sealed]};
+ });
+ const firstUpdates=[],secondUpdates=[];
+ const first=loader.load([old],state=>firstUpdates.push(state));
+ await Promise.resolve();await Promise.resolve();
+ await loader.load([current],state=>secondUpdates.push(state));
+ resolveOld({items:[card]});await first;
+ assert.equal(firstUpdates.length,1,'a late old selection must not overwrite the new view');
+ assert.equal(secondUpdates.at(-1).items[0].productType,'sealed');
+ assert.equal(secondUpdates.at(-1).complete,true);
+ await loader.load([old],()=>{});assert.equal(oldCalls,1,'immutable shards should be reused');
+ const failedUpdates=[];
+ const failed=core.createShardLoader(async()=>{throw Error('offline');});
+ await failed.load([current],s=>failedUpdates.push(s));
+ assert.equal(failedUpdates.at(-1).complete,false);
+ assert.equal(failedUpdates.at(-1).failed.length,1);
+ const manifest={shards:[{...old,store:'a',productType:'card'},{...current,store:'a',productType:'sealed'}]};
+ assert.deepEqual(core.selectShards(manifest,'sealed','a'),[manifest.shards[1]]);
+ assert.throws(()=>core.selectShards({shards:[{store:'a',productType:'card',url:'https://other.test/private.json.gz'}]},'card'));
+ assert.equal(newCalls,1);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_opportunities_require_matching_nm_single_cards_on_both_sides(self):
+        script = r"""
+const assert=require('node:assert/strict');
+const core=require('./market-core.js');
+const sale={store:'ck',verified:true,scryfallId:'one',language:'EN',finish:'foil',condition:'NM',productType:'card'};
+const row={productType:'card',sale,buy:{...sale,store:'bigweb_online'}};
+assert.equal(core.eligibleOpportunity(row),true);
+for(const patch of [{condition:'PLD'},{condition:'unknown'},{productType:'sealed'},{language:'JP'},{finish:'etched'},{finish:'special'},{scryfallId:'two'},{verified:false},{store:'ck'}]){
+ assert.equal(core.eligibleOpportunity({...row,buy:{...row.buy,...patch}}),false,JSON.stringify(patch));
+}
+assert.equal(core.eligibleOpportunity({...row,productType:'sealed'}),false);
+assert.equal(core.eligibleOpportunity({...row,sale:{...sale,condition:'DAMAGED'}}),false);
+assert.equal(core.finishOf({foil:null}),'unknown');
+assert.equal(core.finishOf({finish:'not_applicable',foil:null}),'not_applicable');
+assert.equal(core.search({name:'FINAL FANTASY 30 packs',rawSet:'FIN',sourceProductId:'3460951'},'FIN 3460951'),true);
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_offer_render_preserves_source_condition_and_zero_category_label(self):
+        script = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const core=require('./market-core.js'), nodes={};
+const document={body:{dataset:{}},getElementById:id=>(nodes[id] ||= {value:'',innerHTML:'',textContent:''})};
+const context={document,MarketCore:core,localStorage:{getItem:()=>null},Date,Set,WeakMap};
+const source=fs.readFileSync('japan-market.js','utf8');
+vm.runInNewContext(source.slice(0,source.indexOf('  function populateStores()'))+`
+ globalThis.render = buyCard;
+ globalThis.sources = (stores, type) => {payload={stores};category=type;renderSources();};
+})();`,context);
+const row={key:'lotus|0|EN',name:'Black Lotus',productType:'card',language:'EN',finish:'nonfoil',condition:'PLD',quotes:[
+ {id:'a',store:'cardrush',condition:'PLD',conditionRaw:'NM-',finish:'nonfoil',verified:true,priceJpy:100},
+ {id:'b',store:'cardrush',condition:'PLD',conditionRaw:'EX+',finish:'nonfoil',verified:true,priceJpy:90}
+]};
+const html=context.render(row);
+assert.match(html,/PLD \/ 有磨损 · 原店 NM-/);
+assert.match(html,/PLD \/ 有磨损 · 原店 EX\+/);
+assert.equal((html.match(/>非闪</g)||[]).length,3,'header and each offer show the finish');
+const escaped=context.render({...row,quotes:[{...row.quotes[0],conditionRaw:'<EX>'}]});
+assert.match(escaped,/原店 &lt;EX&gt;/);
+context.sources([{id:'cardrush',name:'Card Rush',status:'ok',coverageStatus:'snapshotComplete',cardQuotes:100,sealedQuotes:0}],'sealed');
+assert.match(nodes.sources.innerHTML,/暂无密封公开报价/);
+assert.doesNotMatch(nodes.sources.innerHTML,/已纳入完整快照/);
+assert.match(nodes.sources.innerHTML,/<strong>0<\/strong>/);
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

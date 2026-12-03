@@ -163,6 +163,8 @@ jobs:
           git add hareruya_prices_fast.json.gz hareruya_prices_light.json.gz hareruya_cn.json.gz
           git add cardrush_buylist_raw.json.gz cardrush_buylist_matched.json.gz cardrush_hareruya_compare.json.gz
           git add japan_shops_extra.json.gz japan-market.json.gz japan-opportunities.json.gz japan-sources.json
+          git add japan-market-manifest.json
+          git add -A japan-data
           git add hareruya_opportunities.json hareruya_opportunity_catalog.json.gz hareruya_ck_retail.json.gz hareruya_ck_identities.json.gz hareruya_ck_resolutions.json.gz hareruya_ck_fx.json
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh Hareruya exact buy prices and official X posts'

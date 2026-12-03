@@ -44,17 +44,17 @@ class JapanMarketTests(unittest.TestCase):
         self.assertEqual(resolve({**row, 'collectorNumber': '002'}, index_prints(cards, {}))['scryfallId'], '2')
 
     def test_prices_never_cross_languages_conditions_or_finishes(self):
-        at = '2026-12-04T00:00:00+00:00'; card = {'key': 'test'}
-        sale = {'store': 'ck', 'verified': True, 'priceJpy': 100, 'language': 'EN', 'finish': 'nonfoil', 'scryfallId': 'one', 'condition': 'NM', 'capturedAt': at, 'quantity': 1}
+        at = '2026-12-04T00:00:00+00:00'; card = {'key': 'test', 'productType': 'card'}
+        sale = {'store': 'ck', 'productType': 'card', 'verified': True, 'priceJpy': 100, 'language': 'EN', 'finish': 'nonfoil', 'scryfallId': 'one', 'condition': 'NM', 'capturedAt': at, 'quantity': 1}
         buy = {**sale, 'store': 'bigmagic', 'priceJpy': 200, 'quantity': None}
         self.assertEqual(opportunity(card, sale, buy, at, True)['grossJpy'], 100)
-        for changed in [{'language': 'JP'}, {'finish': 'foil'}, {'scryfallId': 'two'}, {'verified': False}, {'store': 'ck'}]:
+        for changed in [{'language': 'JP'}, {'finish': 'foil'}, {'scryfallId': 'two'}, {'verified': False}, {'store': 'ck'}, {'condition': 'PLD'}, {'condition': 'unknown'}, {'productType': 'sealed'}, {'finish': 'unknown'}]:
             self.assertIsNone(opportunity(card, sale, {**buy, **changed}, at, True))
         self.assertIsNone(opportunity(card, {**sale, 'condition': 'EX'}, buy, at, True))
 
     def test_stale_or_out_of_stock_is_review_only(self):
-        at = '2026-12-04T00:00:00+00:00'; card = {'key': 'test'}
-        sale = {'store': 'ck', 'verified': True, 'priceJpy': 100, 'language': 'EN', 'finish': 'nonfoil', 'scryfallId': 'one', 'condition': 'NM', 'capturedAt': '2026-12-03T00:00:00+00:00', 'quantity': 0}
+        at = '2026-12-04T00:00:00+00:00'; card = {'key': 'test', 'productType': 'card'}
+        sale = {'store': 'ck', 'productType': 'card', 'verified': True, 'priceJpy': 100, 'language': 'EN', 'finish': 'nonfoil', 'scryfallId': 'one', 'condition': 'NM', 'capturedAt': '2026-12-03T00:00:00+00:00', 'quantity': 0}
         buy = {**sale, 'store': 'bigmagic', 'priceJpy': 200, 'quantity': None, 'capturedAt': at}
         result = opportunity(card, sale, buy, at, True)
         self.assertEqual(result['status'], 'review')
