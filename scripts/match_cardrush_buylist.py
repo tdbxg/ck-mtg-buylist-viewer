@@ -181,6 +181,14 @@ def match_rows(rows: list[dict[str, Any]], index: dict[str, list[dict[str, Any]]
     for row in rows:
         name = row.get("name") or ""
         collector, finish, jp, en, treatments = parse_name(name)
+        # These product families do not prove a printing in their mapped set.
+        # In particular, a (GNT) reprint is not an SLC collector-number printing.
+        if str(row.get("pack_code", "")).startswith("Reprint Cards("):
+            reject("sourceEditionUnverified")
+            continue
+        if finish == "etched":
+            reject("specialFinish")
+            continue
         code = set_code(row.get("pack_code"))
         if not en:
             reject("nameMissing")

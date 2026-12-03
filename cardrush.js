@@ -236,6 +236,7 @@ function bindEvents() {
     els.setSelect.value = state.set === set ? "" : set;
     state.page = 1;
     readControls();
+    if (meta.cardrushConflictingPrintsExcluded) els.metaLine.textContent += ` ｜ ${meta.cardrushConflictingPrintsExcluded} 组冲突报价未参与比较`;
     populateControls();
     render();
   });
@@ -255,6 +256,7 @@ function bindEvents() {
     els.rareOnly.checked = false;
     state.page = 1;
     readControls();
+    if (meta.cardrushConflictingPrintsExcluded) els.metaLine.textContent += ` ｜ ${meta.cardrushConflictingPrintsExcluded} 组冲突报价未参与比较`;
     populateControls();
     render();
   });
@@ -274,6 +276,7 @@ function applyPayload() {
     els.hotCount.textContent = hr.toLocaleString("zh-CN");
     els.updatedAt.textContent = cr.toLocaleString("zh-CN");
     els.metaLine.textContent = `两店并集 ${total.toLocaleString("zh-CN")} 条（晴屋有价 ${hr.toLocaleString("zh-CN")} + Card Rush 有价 ${cr.toLocaleString("zh-CN")}，交集 ${both.toLocaleString("zh-CN")}）｜ 晴屋全量 ${hrTotal.toLocaleString("zh-CN")} 条，其中 ${hr.toLocaleString("zh-CN")} 条可唯一解析到具体印次`;
+    if (meta.cardrushConflictingPrintsExcluded) els.metaLine.textContent += ` ｜ ${meta.cardrushConflictingPrintsExcluded} 组冲突报价未参与比较`;
     populateControls();
     render();
 }

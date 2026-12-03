@@ -243,6 +243,22 @@ def load_bulk() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str], list[d
     return info, by_setnum, by_name
 
 
+def unique_cardrush_quotes(rows):
+    """Never let input order choose between conflicting quotes for one print."""
+    selected, conflicts = {}, set()
+    for row in rows:
+        sid = row.get("scryfallId")
+        lang = lang_of(row.get("language") or "")
+        if not sid or lang not in ("EN", "JP"):
+            continue
+        key = (sid, bool(row.get("foil")), lang)
+        if key in selected and selected[key].get("buyPriceJpy") != row.get("buyPriceJpy"):
+            conflicts.add(key)
+        else:
+            selected[key] = row
+    return {key: row for key, row in selected.items() if key not in conflicts}, len(conflicts)
+
+
 def main() -> int:
     cr = json.loads(gzip.open(CARDRUSH_PATH, "rt", encoding="utf-8").read())
     hr = json.loads(gzip.open(HARERUYA_PATH, "rt", encoding="utf-8").read())
@@ -258,13 +274,7 @@ def main() -> int:
 
     info, by_setnum, by_name = load_bulk()
 
-    cr_map: dict[tuple[str, bool, str], dict[str, Any]] = {}
-    for row in cr.get("items", []):
-        sid = row.get("scryfallId")
-        lang = lang_of(row.get("language") or "")
-        if not sid or lang not in ("EN", "JP"):
-            continue
-        cr_map[(sid, bool(row.get("foil")), lang)] = row
+    cr_map, conflicting_quotes = unique_cardrush_quotes(cr.get("items", []))
 
     skus: dict[str, Any] = {}
     if HARERUYA_SKUS_PATH.exists():
@@ -306,6 +316,8 @@ def main() -> int:
         "meta": {
             "source": "cardrush_buylist_matched UNION hareruya_prices_light",
             "cardrushCollectedAt": cr.get("meta", {}).get("collectedAt"),
+            "cardrushConflictingPrintsExcluded": conflicting_quotes,
+            "cardrushMatchExclusions": cr.get("meta", {}).get("reasons", {}),
             "hareruyaDataAt": hr.get("meta", {}).get("lastSuccessfulAt") or hr.get("meta", {}).get("generatedAt"),
             "items": len(items),
             "withHareruya": sum(1 for r in items if r["hareruyaBuyJpy"] is not None),
