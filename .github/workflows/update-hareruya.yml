@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -145,13 +147,12 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add hareruya_prices.json hareruya_movers.json hareruya_history.json.gz social_buylist.json social_archive.json
-          git add hareruya_prices_fast.json.gz hareruya_prices_light.json.gz
+          git add hareruya_prices_fast.json.gz hareruya_prices_light.json.gz hareruya_cn.json.gz
           git add cardrush_buylist_raw.json.gz cardrush_buylist_matched.json.gz cardrush_hareruya_compare.json.gz
           git add hareruya_opportunities.json hareruya_opportunity_catalog.json.gz hareruya_ck_retail.json.gz hareruya_ck_identities.json.gz hareruya_ck_resolutions.json.gz hareruya_ck_fx.json
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh Hareruya exact buy prices and official X posts'
-            git pull --rebase origin main
-            git push origin HEAD:main
+            python scripts/publish_snapshot.py
           fi
       - name: Report capture outage
         if: steps.prices.outcome == 'failure' || steps.versions.outcome == 'failure' || steps.social.outcome == 'failure' || steps.opportunities.outcome == 'failure'
