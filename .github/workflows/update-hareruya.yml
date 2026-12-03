@@ -110,6 +110,13 @@ jobs:
           subprocess.run(['python', 'scripts/match_cardrush_buylist.py'], check=True)
           subprocess.run(['python', 'scripts/build_cardrush_hareruya_compare.py'], check=True)
           PY
+      - name: Update additional Japanese stores and cross-store spreads
+        id: japan_market
+        if: always()
+        continue-on-error: true
+        run: |
+          python scripts/collect_japan_shops.py
+          python scripts/build_japan_market.py
       - name: Validate retained snapshot
         id: validate
         if: always()
@@ -155,11 +162,12 @@ jobs:
           git add hareruya_prices.json hareruya_movers.json hareruya_history.json.gz social_buylist.json social_archive.json
           git add hareruya_prices_fast.json.gz hareruya_prices_light.json.gz hareruya_cn.json.gz
           git add cardrush_buylist_raw.json.gz cardrush_buylist_matched.json.gz cardrush_hareruya_compare.json.gz
+          git add japan_shops_extra.json.gz japan-market.json.gz japan-opportunities.json.gz japan-sources.json
           git add hareruya_opportunities.json hareruya_opportunity_catalog.json.gz hareruya_ck_retail.json.gz hareruya_ck_identities.json.gz hareruya_ck_resolutions.json.gz hareruya_ck_fx.json
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh Hareruya exact buy prices and official X posts'
             python scripts/publish_snapshot.py
           fi
       - name: Report capture outage
-        if: steps.prices.outcome == 'failure' || steps.versions.outcome == 'failure' || steps.retail.outcome == 'failure' || steps.social.outcome == 'failure' || steps.opportunities.outcome == 'failure'
+        if: steps.prices.outcome == 'failure' || steps.versions.outcome == 'failure' || steps.retail.outcome == 'failure' || steps.social.outcome == 'failure' || steps.opportunities.outcome == 'failure' || steps.japan_market.outcome == 'failure'
         run: exit 1
