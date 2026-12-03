@@ -187,3 +187,38 @@ csvBlob.text().then(text=>{
 """
         result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_packaging_languages_display_and_remain_selectable(self):
+        script = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const language={value:'',options:[{value:''},{value:'EN'},{value:'JP'},{value:'unknown'}],innerHTML:''};
+const context={document:{body:{dataset:{}},getElementById:()=>language},MarketCore:require('./market-core.js'),localStorage:{getItem:()=>null},Date,Set,WeakMap};
+const source=fs.readFileSync('japan-market.js','utf8');
+vm.runInNewContext(source.slice(0,source.indexOf('  function updateStatus()'))+`
+ globalThis.name = languageName;
+ globalThis.match = matchesLanguage;
+ globalThis.populate = items => {payload={items};populateLanguages();};
+ globalThis.render = buyCard;
+})();`,context);
+for(const [code,label] of Object.entries({EN:'英文',JP:'日文',JA:'日文',FR:'法文',DE:'德文',IT:'意大利文',ES:'西班牙文',PT:'葡萄牙文',RU:'俄文',KO:'韩文','ZH-CN':'简体中文','ZH-TW':'繁体中文'})){
+ assert.equal(context.name(code.toLowerCase()),label);
+ assert(context.match({language:code.toLowerCase()},code));
+}
+const rows=[{language:'fr'},{language:'DE'},{language:'IT'},{language:'other'},{language:'unknown'},{language:null},{language:'xyz'},{language:'JP'}];
+context.populate(rows);
+assert.match(language.innerHTML,/<option value="FR">法文<\/option>/);
+assert.match(language.innerHTML,/<option value="other">其他语言<\/option>/);
+assert.match(language.innerHTML,/<option value="XYZ">其他语言 · XYZ<\/option>/);
+assert.match(language.innerHTML,/<option value="unknown">语言待确认<\/option>/);
+assert.equal(rows.filter(row=>context.match(row,'FR')).length,1);
+assert.equal(rows.filter(row=>context.match(row,'JP')).length,1);
+assert.equal(rows.filter(row=>context.match(row,'unknown')).length,2);
+assert.equal(rows.filter(row=>context.match(row,'other')).length,1);
+assert.equal(rows.filter(row=>context.match(row,'XYZ')).length,1);
+assert.equal(context.name('zh_hans'),'简体中文');
+const html=context.render({key:'french-box',name:'French booster box',language:'fr',productType:'sealed',unit:'box',quotes:[{store:'hareruya',priceJpy:100,unit:'box'}]});
+assert.match(html,/>法文</);assert.doesNotMatch(html,/>日文</);
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

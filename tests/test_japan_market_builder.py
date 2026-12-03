@@ -110,6 +110,20 @@ class LosslessBuilderTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(normalize({'name': name})['productType'], 'card')
 
+    def test_sealed_foreign_language_markers_and_starter_box_units(self):
+        french = normalize({'name': '【FR】(36パック)【黒枠】《リバイズド ブースターBOX》《フランス語版》[3EDBB]', 'language': 'JP', 'buyJpy': 12345})
+        self.assertEqual((french['language'], french['sourceLanguage'], french['unit'], french['buyJpy']), ('FR', 'JP', 'box', 12345))
+        starter = normalize({'name': '1BOX (10スターター)《第4版 スターターパック 英語版》[4ED]', 'language': 'JP'})
+        self.assertEqual((starter['productType'], starter['unit'], starter['language']), ('sealed', 'box', 'EN'))
+        for marker, expected in [('ドイツ語版', 'DE'), ('イタリア語版', 'IT'), ('スペイン語版', 'ES'), ('ポルトガル語版', 'PT'), ('ロシア語版', 'RU'), ('韓国語版', 'KO'), ('中国語版', 'ZH'), ('簡体字中国語版', 'ZH-CN')]:
+            with self.subTest(marker=marker):
+                self.assertEqual(normalize({'name': f'ブースターBOX {marker}', 'language': 'JP'})['language'], expected)
+
+    def test_sealed_conflicting_or_unsupported_language_is_unknown(self):
+        for title in ('【FR】ブースターBOX 英語版', 'ブースターBOX ヘブライ語版'):
+            row = normalize({'name': title, 'language': 'JP'})
+            self.assertEqual((row['language'], row['sourceLanguage']), ('unknown', 'JP'))
+
     def test_packaging_language_collision_preserves_distinct_source_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); fixture = self.fixture()

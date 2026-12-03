@@ -7,7 +7,7 @@
   const yen = n => `¥${fmt(n)}`;
   const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '时间未提供';
   const names = {ck: 'Card Kingdom', hareruya: '晴屋', cardrush: 'Card Rush', bigmagic: 'BIGMAGIC 秋叶原', bigweb_online: 'BIGWEB 线上', toretoku: 'トレトク', dorasuta: '龙星 Dragon Star'};
-  const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', unknown: '语言待确认'};
+  const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', other: '其他语言', unknown: '语言待确认'};
   const finishes = {nonfoil: '非闪', foil: '闪卡', etched: '蚀刻闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
   const conditions = {NM: 'NM / 美品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
   const units = {card: '张', box: '盒', pack: '包', set: '套', product: '件', unknown: '件'};
@@ -20,7 +20,13 @@
   const numeric = (id, fallback = 0) => { const v = Number($(id)?.value ?? fallback); return Number.isFinite(v) ? Math.max(0, v) : fallback; };
   const settings = () => ({feeCny: numeric('feeCny'), taxPercent: numeric('taxPercent'), ckPayout: Math.min(100, numeric('ckPayout', 100))});
   const shopName = id => names[id] || id;
-  const languageName = code => languages[code] || code || languages.unknown;
+  const languageCode = value => {
+    const code = String(value ?? '').trim().replace(/_/g, '-').toUpperCase();
+    if (!code || code === 'UNKNOWN' || code === 'UND') return 'unknown';
+    return {JA: 'JP', 'ZH-HANS': 'ZH-CN', 'ZH-HANT': 'ZH-TW', ZHS: 'ZH-CN', ZHT: 'ZH-TW', OTHER: 'other'}[code] || code;
+  };
+  const languageName = value => { const code = languageCode(value); return languages[code] || `其他语言 · ${code}`; };
+  const matchesLanguage = (row, selected) => !selected || languageCode(row.language) === languageCode(selected);
   const unitName = (row, quote = {}) => units[quote.unit || row.unit] || quote.unit || row.unit || (MarketCore.productType(row) === 'sealed' ? '件' : '张');
   const finishName = row => finishes[MarketCore.finishOf(row)] || finishes.special;
   const conditionName = value => conditions[value] || value || conditions.unknown;
@@ -136,8 +142,8 @@
   }
   function populateLanguages() {
     if (opportunities) return;
-    const select = $('language'), current = select.value;
-    const codes = new Set(['EN', 'JP', ...[...select.options].map(x => x.value), ...payload.items.map(x => x.language || 'unknown')]);
+    const select = $('language'), current = select.value ? languageCode(select.value) : '';
+    const codes = new Set(['EN', 'JP', ...[...select.options].map(x => x.value).filter(Boolean).map(languageCode), ...payload.items.map(x => languageCode(x.language))]);
     codes.delete(''); codes.delete('unknown');
     select.innerHTML = '<option value="">全部语言</option>' + [...codes].map(code => `<option value="${esc(code)}">${esc(languageName(code))}</option>`).join('') + '<option value="unknown">语言待确认</option>';
     select.value = current;
@@ -176,7 +182,7 @@
       rows.sort((a, b) => sort === 'percent' ? b.calculation.percent - a.calculation.percent : sort === 'cost' ? a.calculation.cost - b.calculation.cost : b.calculation.net - a.calculation.net);
     } else {
       const condition = $('condition').value, lang = $('language').value;
-      rows = rows.filter(r => MarketCore.productType(r) === category && (!lang || (r.language || 'unknown') === lang));
+      rows = rows.filter(r => MarketCore.productType(r) === category && matchesLanguage(r, lang));
       rows = rows.map(r => ({...r, quotes: r.quotes.filter(q => (!buyer || q.store === buyer) && (category === 'sealed' || ((!finish || MarketCore.finishOf(q) === finish) && (!condition || (q.condition || 'unknown') === condition))) && (category === 'sealed' || !$('verified').checked || q.verified) && (!$('recent').checked || MarketCore.fresh(q.capturedAt, 24)))})).filter(r => r.quotes.length);
       if (category === 'card' && $('multiple').checked) rows = rows.filter(r => new Set(r.quotes.map(q => q.store)).size > 1);
       const max = r => Math.max(...r.quotes.map(q => q.priceJpy));

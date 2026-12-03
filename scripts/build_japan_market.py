@@ -108,9 +108,13 @@ def product_classification(row):
     sufficient evidence of a sealed product.
     """
     declared = row.get('productType')
+    title = str(row.get('rawName') or row.get('name') or row.get('nameJa') or '')
+    box_prefix = bool(re.match(r'^\s*(?:【[^】]*】\s*)*\d+\s*BOX\b', title, re.I))
     if declared in ('card', 'sealed'):
+        if declared == 'sealed' and box_prefix: return 'sealed', 'box', 'Explicit BOX quantity prefix in source product name'
         return declared, row.get('unit') or ('card' if declared == 'card' else 'product'), 'Explicit source product type'
     if row.get('is_box') is True: return 'sealed', 'box', 'Explicit source is_box=true'
+    if box_prefix: return 'sealed', 'box', 'Explicit BOX quantity prefix in source product name'
     category = str(row.get('product_category') or row.get('category') or '').strip().lower()
     if category in ('sealed', 'booster box', 'booster pack'):
         return 'sealed', {'booster box': 'box', 'booster pack': 'pack'}.get(category, 'product'), 'Explicit source product category'
@@ -132,6 +136,22 @@ def product_classification(row):
     return 'card', 'card', 'Source single-card listing; no explicit packaging expression'
 
 
+def packaging_languages(text):
+    named = {'英語版': 'EN', '日本語版': 'JP', 'フランス語版': 'FR', 'ドイツ語版': 'DE',
+             'イタリア語版': 'IT', 'スペイン語版': 'ES', 'ポルトガル語版': 'PT', 'ロシア語版': 'RU',
+             '韓国語版': 'KO', '中国語版': 'ZH', '簡体字中国語版': 'ZH-CN', '繁体字中国語版': 'ZH-TW',
+             '中国語簡体字版': 'ZH-CN', '中国語繁体字版': 'ZH-TW', 'ファイレクシア語版': 'PHY'}
+    codes = {'EN': 'EN', 'JP': 'JP', 'JA': 'JP', 'FR': 'FR', 'DE': 'DE', 'IT': 'IT', 'ES': 'ES',
+             'PT': 'PT', 'RU': 'RU', 'KO': 'KO', 'KR': 'KO', 'ZH': 'ZH', 'CN': 'ZH-CN', 'TW': 'ZH-TW', 'PHY': 'PHY'}
+    pattern = '|'.join(re.escape(k) for k in sorted(named, key=len, reverse=True))
+    langs = {named[m.group()] for m in re.finditer(pattern, text)}
+    langs.update(codes[m.group(1).upper()] for m in re.finditer(r'【(' + '|'.join(codes) + r')】', text, re.I))
+    # Unsupported explicit language text must not inherit a stale JP search
+    # locale. Recognized language phrases are removed before this check.
+    unsupported = bool(re.search(r'[一-鿿ァ-ヶー]+語版', re.sub(pattern, '', text)))
+    return langs, unsupported
+
+
 def normalize(row):
     result = dict(row)
     kind, unit, evidence = product_classification(result)
@@ -149,10 +169,14 @@ def normalize(row):
         result.update(condition='unknown', finish='unknown', foil=None, identityResolved=False, matchStatus='sealedProduct')
         if result.get('scryfallId'): result['sourceScryfallId'] = result.pop('scryfallId')
         text = ' '.join(str(result.get(k) or '') for k in ('rawName', 'name', 'nameJa'))
-        langs = {lang for marker, lang in (('英語版', 'EN'), ('日本語版', 'JP')) if marker in text}
-        if len(langs) == 1 and result.get('languageStatus') != 'conflictingSourceLanguages':
-            explicit = next(iter(langs)); result.setdefault('sourceLanguage', result['language'])
-            result['language'] = explicit; result['languageStatus'] = 'explicitPackagingLanguage'
+        langs, unsupported = packaging_languages(text)
+        if (langs or unsupported) and result.get('languageStatus') != 'conflictingSourceLanguages':
+            result.setdefault('sourceLanguage', result['language'])
+            if len(langs) == 1 and not unsupported:
+                result['language'] = next(iter(langs)); result['languageStatus'] = 'explicitPackagingLanguage'
+            else:
+                result['language'] = 'unknown'
+                result['languageStatus'] = 'unsupportedPackagingLanguage' if unsupported else 'conflictingPackagingLanguage'
     return result
 
 
@@ -380,7 +404,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     for row in records:
         language_groups[tuple(row.get(k) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))].append(row)
     for group in language_groups.values():
-        if len(group) > 1 and any(r.get('languageStatus') == 'explicitPackagingLanguage' for r in group):
+        if len(group) > 1 and any(r.get('languageStatus') in ('explicitPackagingLanguage', 'unsupportedPackagingLanguage', 'conflictingPackagingLanguage') for r in group):
             for row in group:
                 row['language'] = row.get('sourceLanguage', row['language'])
                 row['languageStatus'] = 'conflictingSourceLanguages'
