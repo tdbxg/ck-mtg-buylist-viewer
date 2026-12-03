@@ -88,6 +88,43 @@ class LosslessBuilderTests(unittest.TestCase):
         row = resolve(rows[0], {})
         self.assertEqual((row['productType'], row['unit'], row['foil'], row['matchStatus']), ('sealed', 'pack', None, 'sealedProduct'))
 
+    def test_explicit_hareruya_packaging_is_sealed_without_changing_price(self):
+        examples = [
+            ('(36パック)《リミテッド・エディション アルファ ブースターBOX ●英語版》[LEA]', 'box'),
+            ('(1パック)《テーロス ブースターパック ○日本語版》[THS]', 'pack'),
+            ('(1パック)《マーベル コレクター・ブースター》《●英語版》[MSH]', 'pack'),
+            ('《ストリクスヘイヴン Bundle》《●英語版》[SOS]', 'product'),
+            ('Secret Lair Commander Deck: Hatsune Miku [SLD]', 'product'),
+        ]
+        for name, unit in examples:
+            with self.subTest(name=name):
+                row = normalize({'id': 'package', 'name': name, 'language': 'JP', 'buyJpy': 60000000, 'foil': False, 'condition': 'NM', 'scryfallId': 'wrong-single'})
+                self.assertEqual((row['productType'], row['unit'], row['condition'], row['finish'], row['foil']), ('sealed', unit, 'unknown', 'unknown', None))
+                self.assertEqual(row['buyJpy'], 60000000)
+                self.assertNotIn('scryfallId', row)
+                self.assertFalse(row['identityResolved'])
+                if '英語版' in name: self.assertEqual((row['language'], row['sourceLanguage']), ('EN', 'JP'))
+
+    def test_card_names_and_box_promo_markers_do_not_become_sealed(self):
+        for name in ('Booster Tutor', "Teferi's Puzzle Box", 'テフェリーの細工箱', '【BOX特典】《Sol Ring》', '【ブースターBOX購入特典】《Sol Ring》', 'Sol Ring (Booster Box Promo)'):
+            with self.subTest(name=name):
+                self.assertEqual(normalize({'name': name})['productType'], 'card')
+
+    def test_packaging_language_collision_preserves_distinct_source_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); fixture = self.fixture()
+            for lang in ('EN', 'JP'):
+                fixture['hareruya_prices_light.json.gz']['items'].append({'productId': 'box', 'name': '(36パック)《Booster ブースターBOX ●英語版》[ABC]', 'language': lang, 'buy': {lang: 1000}, 'foil': False})
+            for name, value in fixture.items(): write(name, value, root)
+            with contextlib.redirect_stdout(io.StringIO()): manifest = build(root, root / 'out')
+            data = json.loads(gzip.decompress((root / 'out/japan-market.json.gz').read_bytes()))
+            boxes = [r for r in data['items'] if r['sourceProductId'] == 'box']
+            self.assertEqual(len(boxes), 2)
+            self.assertEqual({r['language'] for r in boxes}, {'EN', 'JP'})
+            self.assertTrue(all(r['productType'] == 'sealed' and r['languageStatus'] == 'conflictingSourceLanguages' for r in boxes))
+            self.assertEqual(len({q['id'] for r in boxes for q in r['quotes']}), 2)
+            self.assertEqual(manifest['meta']['validQuotes'], 8)
+
     def test_bigweb_partial_identity_keeps_every_positive_quote_and_snapshot_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -23,7 +23,7 @@ from build_hareruya_opportunities import card_name_keys, name_key
 ROOT = Path(__file__).resolve().parents[1]
 CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'language',
                'foil', 'finish', 'image', 'scryfallId', 'productType', 'condition',
-               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus', 'cnSource')
+               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus', 'cnSource', 'productTypeEvidence', 'sourceLanguage', 'languageStatus')
 
 
 def read(name, root=None, default=None):
@@ -100,9 +100,43 @@ def condition(raw, default='unknown'):
     return 'unknown'
 
 
+def product_classification(row):
+    """Prefer structured product type; require packaging phrases in fallback.
+
+    A card named Booster Tutor or Teferi's Puzzle Box is not packaging.
+    Neither a standalone BOX/promo marker nor the Japanese character 箱 is
+    sufficient evidence of a sealed product.
+    """
+    declared = row.get('productType')
+    if declared in ('card', 'sealed'):
+        return declared, row.get('unit') or ('card' if declared == 'card' else 'product'), 'Explicit source product type'
+    if row.get('is_box') is True: return 'sealed', 'box', 'Explicit source is_box=true'
+    category = str(row.get('product_category') or row.get('category') or '').strip().lower()
+    if category in ('sealed', 'booster box', 'booster pack'):
+        return 'sealed', {'booster box': 'box', 'booster pack': 'pack'}.get(category, 'product'), 'Explicit source product category'
+    text = ' '.join(str(row.get(k) or '') for k in ('rawName', 'name', 'nameJa'))
+    # Edition/promo annotations describe a single card's provenance, not the
+    # sale unit. Keep packaging phrases in the actual product title only.
+    text = re.sub(r'【[^】]*】', '', text)
+    text = re.sub(r'(?:ブースター[・\s]*)?(?:BOX|ボックス)(?:購入)?特典|\bbooster\s+box\s+promo\b', '', text, flags=re.I)
+    if re.search(r'(?:ブースター|スターター|ディスプレイ)[・\s]*(?:BOX|ボックス|箱)|\b(?:booster|display|starter)\s+box(?:es)?\b', text, re.I):
+        return 'sealed', 'box', 'Explicit booster/display box expression in source product name'
+    if re.search(r'ブースター[・\s]*パック|\bbooster\s+pack(?:s)?\b', text, re.I):
+        return 'sealed', 'pack', 'Explicit booster pack expression in source product name'
+    if re.search(r'[（(]1\s*パック[)）]', text) and 'ブースター' in text:
+        return 'sealed', 'pack', 'Explicit one-pack booster quantity in source product name'
+    if re.search(r'構築済みデッキ|スターター[・\s]*(?:キット|セット|パック)|統率者デッキ[「『]|プレリリース[・\s]*(?:パック|キット)|\b(?:starter|commander)\s+deck\b', text, re.I):
+        return 'sealed', 'product', 'Explicit packaged deck/kit expression in source product name'
+    if re.search(r'《[^》]*\bBundle\b[^》]*》', text, re.I) and re.search(r'英語版|日本語版', text):
+        return 'sealed', 'product', 'Explicit packaged Bundle title with edition language'
+    return 'card', 'card', 'Source single-card listing; no explicit packaging expression'
+
+
 def normalize(row):
     result = dict(row)
-    result.setdefault('productType', 'card'); result.setdefault('unit', 'card' if result['productType'] == 'card' else 'unknown')
+    kind, unit, evidence = product_classification(result)
+    result['productType'] = kind; result['unit'] = unit
+    result.setdefault('productTypeEvidence', evidence)
     result.setdefault('condition', 'NM' if result['productType'] == 'card' else 'unknown')
     result.setdefault('conditionRaw', '')
     result.setdefault('sourceProductId', str(result.get('id') or result.get('productId') or ''))
@@ -111,6 +145,14 @@ def normalize(row):
     result.setdefault('finish', 'not_applicable' if result['productType'] == 'sealed' else ('unknown' if result['foil'] is None else 'foil' if result['foil'] else 'nonfoil'))
     if result['finish'] not in ('foil', 'nonfoil'): result['foil'] = None
     result.setdefault('matchStatus', 'unmatched')
+    if kind == 'sealed':
+        result.update(condition='unknown', finish='unknown', foil=None, identityResolved=False, matchStatus='sealedProduct')
+        if result.get('scryfallId'): result['sourceScryfallId'] = result.pop('scryfallId')
+        text = ' '.join(str(result.get(k) or '') for k in ('rawName', 'name', 'nameJa'))
+        langs = {lang for marker, lang in (('英語版', 'EN'), ('日本語版', 'JP')) if marker in text}
+        if len(langs) == 1 and result.get('languageStatus') != 'conflictingSourceLanguages':
+            explicit = next(iter(langs)); result.setdefault('sourceLanguage', result['language'])
+            result['language'] = explicit; result['languageStatus'] = 'explicitPackagingLanguage'
     return result
 
 
@@ -241,6 +283,9 @@ def raw_records(hr, cr, matched, compare, catalog, extra):
                           'rawSet': row.get('set'), 'capturedAt': row.get('buyCapturedAt') or row.get('capturedAt'),
                           'sourceUrl': row.get('buyUrl'), 'conditionBasis': 'Official standard buylist baseline',
                           'failed': bool(row.get('captureError'))})
+        if base['productType'] == 'sealed':
+            yield base
+            continue
         if evidence and row.get('foil') is not None and evidence['finish'] == base['finish']:
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber') if evidence.get(k)})
             base.update(matchStatus='verified', identityResolved=True)
@@ -266,6 +311,9 @@ def raw_records(hr, cr, matched, compare, catalog, extra):
                           'buyJpy': row['amount'], 'capturedAt': cr['meta'].get('collectedAt'), 'sourceUpdatedAt': row.get('updated_at'),
                           'sourceUrl': 'https://cardrush.media/mtg/buying_prices?name=' + quote_plus(row.get('name', '')),
                           'image': (row.get('ocha_product') or {}).get('image_source', ''), 'ochaProductId': row.get('mtg_ocha_product_id')})
+        if base['productType'] == 'sealed':
+            yield base
+            continue
         candidates = matched_cr.get((str(row.get('mtg_ocha_product_id')), row.get('name'), row.get('language')), [])
         identities = {(x.get('scryfallId'), x.get('foil')) for x in candidates}
         special = bool(SPECIAL.search(row.get('name', '') + ' ' + str(row.get('extra_difference') or '')))
@@ -293,6 +341,8 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             'sourceName': source.get('sourceName') or source.get('name'),
             'sourceCn': source.get('sourceCn', source.get('cn')),
             'sourceScryfallId': source.get('sourceScryfallId'),
+            'productTypeEvidence': source.get('productTypeEvidence'),
+            'sourceLanguage': source.get('sourceLanguage'), 'languageStatus': source.get('languageStatus'),
             'scryfallId': card.get('scryfallId'), 'language': source['language']}
 
 
@@ -323,6 +373,17 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     needed = {r.get('scryfallId') for r in records if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
     references = identity_references(ck['cards'], path, needed)
     cn_indexes = chinese_name_index(ck['cards'])
+    # Explicit packaging language can correct old search-locale labels. If
+    # that would collapse distinct source rows, retain original labels and
+    # mark them for review rather than merging their prices.
+    language_groups = defaultdict(list)
+    for row in records:
+        language_groups[tuple(row.get(k) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))].append(row)
+    for group in language_groups.values():
+        if len(group) > 1 and any(r.get('languageStatus') == 'explicitPackagingLanguage' for r in group):
+            for row in group:
+                row['language'] = row.get('sourceLanguage', row['language'])
+                row['languageStatus'] = 'conflictingSourceLanguages'
     identity_mismatches = 0; cn_corrected = 0; cn_omitted = 0
     for row in records:
         row['sourceName'] = row.get('name'); row['sourceCn'] = row.get('cn')
@@ -372,6 +433,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         pid = str(proof['productId']); row = by_product.get((pid, 'EN'), {})
         price = row.get('sale', {}).get('EN', {}).get('NM')
         if not price or row.get('retailVerified') is not True: continue
+        if normalize(row)['productType'] != 'card': continue
         if not name_matches_identity(proof, references) or not name_matches_identity({**row, 'scryfallId': proof['scryfallId']}, references): continue
         identity = key(proof['scryfallId'], proof['finish'] == 'foil', 'EN')
         source = normalize({**proof, 'sourceProductId': pid, 'sourceCn': row.get('cn'), 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
