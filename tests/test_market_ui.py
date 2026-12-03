@@ -133,6 +133,57 @@ context.sources([{id:'cardrush',name:'Card Rush',status:'ok',coverageStatus:'sna
 assert.match(nodes.sources.innerHTML,/暂无密封公开报价/);
 assert.doesNotMatch(nodes.sources.innerHTML,/已纳入完整快照/);
 assert.match(nodes.sources.innerHTML,/<strong>0<\/strong>/);
+const failed={id:'bigweb_online',name:'BIGWEB',status:'collecting',coverageStatus:'collecting',cardQuotes:0,sealedQuotes:0,progress:{error:'Duplicate source page',snapshotState:'rejected',categories:[
+ {productType:'card',totalItems:110058,completedItems:200,totalPages:1101,completedPages:2},
+ {productType:'sealed',totalItems:819,completedItems:100,totalPages:9,completedPages:1}
+]}};
+context.sources([failed],'card');
+assert.match(nodes.sources.innerHTML,/采集待恢复/);
+assert.match(nodes.sources.innerHTML,/200 \/ 110,058 项/);
+assert.doesNotMatch(nodes.sources.innerHTML,/采集中|完整快照/);
+assert.match(nodes.sourceDetails.innerHTML,/采集待恢复/);
+context.sources([{...failed,progress:{...failed.progress,error:null}}],'sealed');
+assert.match(nodes.sources.innerHTML,/暂无密封公开报价 · 采集待恢复/);
+assert.match(nodes.sources.innerHTML,/100 \/ 819 项/);
+assert.doesNotMatch(nodes.sources.innerHTML,/采集中/);
+context.sources([{...failed,cardQuotes:300,completedAt:'2026-12-04T00:00:00Z',progress:{...failed.progress,status:'retained'}}],'card');
+assert.match(nodes.sources.innerHTML,/上次完整快照保留/);
+assert.match(nodes.sources.innerHTML,/<strong>300<\/strong>/);
+assert.doesNotMatch(nodes.sources.innerHTML,/采集中/);
+
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_official_condition_object_uses_labels_in_render_and_csv(self):
+        script = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const core=require('./market-core.js'), nodes={};let csvBlob;
+const document={body:{dataset:{}},getElementById:id=>(nodes[id] ||= {value:'',addEventListener:(event,fn)=>nodes[id][event]=fn}),createElement:()=>({click(){}})};
+const context={document,MarketCore:core,localStorage:{getItem:()=>null},Date,Set,WeakMap,Blob,setTimeout:()=>{},URL:{createObjectURL:blob=>(csvBlob=blob,'blob:test'),revokeObjectURL(){}}};
+const source=fs.readFileSync('japan-market.js','utf8');
+const exports=source.slice(source.indexOf("  $('export').addEventListener"),source.lastIndexOf('  load();'));
+vm.runInNewContext(source.slice(0,source.indexOf('  function populateStores()'))+exports+`
+ globalThis.render = buyCard;
+ globalThis.rawCondition = sourceConditionName;
+ globalThis.exportRow = row => {result=[row];activeProgress.complete=true;};
+})();`,context);
+const row={key:'official|1|EN',name:'Official condition example',productType:'card',language:'EN',finish:'foil',condition:'NM',quotes:[
+ {id:'official:1',store:'bigweb_online',condition:'NM',conditionRaw:{id:4,web:'NM Foil',name:'NM',is_active:1},finish:'foil',foil:true,verified:true,priceJpy:100}
+]};
+assert.equal(context.rawCondition(row.quotes[0]),'NM Foil');
+assert.equal(context.rawCondition({conditionRaw:{id:1,name:'NM'}}),'NM');
+assert.equal(context.rawCondition({conditionRaw:' EX+ '}),'EX+');
+assert.equal(context.rawCondition({conditionRaw:{id:4,web:{unexpected:true}}}),'');
+const html=context.render(row);
+assert.match(html,/NM \/ 美品 · 原店 NM Foil/);assert.match(html,/>闪卡</);
+assert.doesNotMatch(html,/object Object|is_active/);
+context.exportRow(row);nodes.export.click();
+csvBlob.text().then(text=>{
+ assert.match(text,/"闪卡","NM \/ 美品","NM Foil"/);
+ assert.doesNotMatch(text,/object Object|is_active/);
+}).catch(error=>{console.error(error);process.exitCode=1;});
 """
         result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

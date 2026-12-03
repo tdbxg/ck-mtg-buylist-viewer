@@ -31,6 +31,57 @@
       } catch { resolve(null); }
     });
   }
+  // Restrict cleanup to this site's immutable Japan shards, never other feeds.
+  function shardKey(url) {
+    if (typeof url !== "string") return null;
+    try {
+      const parsed = new URL(url, location.href);
+      const base = new URL("./japan-data/", location.href);
+      if (parsed.origin !== location.origin || !parsed.pathname.startsWith(base.pathname)) return null;
+      const name = parsed.pathname.slice(base.pathname.length);
+      if (!/^[a-z0-9_-]+-(?:card|sealed)-[a-f0-9]{16}\.json\.gz$/.test(name)) return null;
+      return parsed.origin + parsed.pathname;
+    } catch { return null; }
+  }
+  async function pruneShards(currentURLs) {
+    try {
+      if (!Array.isArray(currentURLs)) return;
+      const keys = currentURLs.map(shardKey);
+      // A malformed manifest cannot authorize eviction of any saved data.
+      if (keys.some(value => !value)) return;
+      const current = [...new Set(keys)].sort();
+      const db = await openDB();
+      if (!db) return;
+      const historyKey = new URL("./japan-data/", location.href).href + "@cache-manifests-v1";
+      await new Promise(resolve => {
+        try {
+          const tx = db.transaction("snapshots", "readwrite");
+          const store = tx.objectStore("snapshots");
+          tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+          const history = store.get(historyKey);
+          history.onsuccess = () => {
+            try {
+              const saved = history.result || {};
+              const prior = Array.isArray(saved.current) ? saved.current.filter(value => shardKey(value) === value).sort() : [];
+              const unchanged = current.length === prior.length && current.every((value, i) => value === prior[i]);
+              const previous = unchanged && Array.isArray(saved.previous) ? saved.previous.filter(value => shardKey(value) === value) : prior;
+              const keep = new Set([...current, ...previous]);
+              // Key cursors avoid deserializing the large cached quote objects.
+              const request = store.openKeyCursor();
+              request.onsuccess = () => {
+                try {
+                  const cursor = request.result;
+                  if (!cursor) { store.put({current, previous}, historyKey); return; }
+                  if (shardKey(cursor.key) === cursor.key && !keep.has(cursor.key)) store.delete(cursor.key);
+                  cursor.continue();
+                } catch { try { tx.abort(); } catch {} resolve(); }
+              };
+            } catch { try { tx.abort(); } catch {} resolve(); }
+          };
+        } catch { resolve(); }
+      });
+    } catch { /* Cache maintenance must not interrupt quote loading. */ }
+  }
   let pakoLoading;
   async function decode(response, url) {
     if (!new URL(url, location.href).pathname.endsWith(".gz")) return response.json();
@@ -70,5 +121,5 @@
     await record(url, { data, etag });
     return data;
   }
-  window.JapanCache = { read, load };
+  window.JapanCache = { read, load, pruneShards };
 })();

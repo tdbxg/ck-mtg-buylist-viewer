@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 from urllib.parse import quote_plus
@@ -17,12 +18,12 @@ from build_hareruya_opportunities import SPECIAL, NON_ENGLISH
 from collect_japan_shops import ALIASES, index_prints, resolve
 from hareruya_bulk_prints import read_cards
 from match_cardrush_buylist import parse_name, set_code, number
-from build_hareruya_opportunities import name_key
+from build_hareruya_opportunities import card_name_keys, name_key
 
 ROOT = Path(__file__).resolve().parents[1]
 CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'language',
                'foil', 'finish', 'image', 'scryfallId', 'productType', 'condition',
-               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus')
+               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus', 'cnSource')
 
 
 def read(name, root=None, default=None):
@@ -111,6 +112,58 @@ def normalize(row):
     if result['finish'] not in ('foil', 'nonfoil'): result['foil'] = None
     result.setdefault('matchStatus', 'unmatched')
     return result
+
+
+def positive_price(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def source_name_keys(value):
+    """Read explicit source wrappers/split separators, never a positional alias."""
+    text = str(value or '')
+    wrapped = re.search(r'《([^》]+)》', text)
+    if wrapped:
+        text = re.split(r'(?<!/)/(?!/)', wrapped[1], maxsplit=1)[-1]
+    return {name_key(text), name_key(text.replace('+', ' // '))} - {''}
+
+
+def chinese_name_index(ck_cards):
+    by_name = defaultdict(set); by_print_name = defaultdict(set)
+    for row in ck_cards:
+        if not row.get('name') or not row.get('cn'): continue
+        name = name_key(row['name'])
+        by_name[name].add(row['cn'])
+        if row.get('scryfallId'): by_print_name[(row['scryfallId'], name)].add(row['cn'])
+    return by_name, by_print_name
+
+
+def trusted_chinese_name(row, indexes):
+    """CN is a name-bound display label, not a product-position/number join."""
+    by_name, by_print_name = indexes
+    name = name_key(row.get('name'))
+    exact = by_print_name.get((row.get('scryfallId'), name), set())
+    if len(exact) == 1: return next(iter(exact)), 'ckExactPrintName'
+    candidates = by_name.get(name, set())
+    if len(candidates) == 1: return next(iter(candidates)), 'ckExactName'
+    return '', 'unavailable'
+
+
+def identity_references(ck_cards, catalog_path, needed):
+    references = {}
+    for row in ck_cards:
+        sid = row.get('scryfallId')
+        if sid and row.get('name'):
+            references.setdefault(sid, {'name': row['name'], 'names': set()})['names'].update(source_name_keys(row['name']))
+    if catalog_path.exists():
+        for card in read_cards(catalog_path):
+            if card['id'] in needed:
+                references[card['id']] = {'name': card['name'], 'names': card_name_keys(card)}
+    return references
+
+
+def name_matches_identity(row, references):
+    ref = references.get(row.get('scryfallId'))
+    return not ref or bool(source_name_keys(row.get('name')) & ref['names'])
 
 
 def bigweb_indexes(cards, aliases):
@@ -237,6 +290,9 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             'url': url, 'verified': bool(verified), 'quantity': quantity, 'failed': failed,
             **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'variant', 'comment', 'quantityMeaning')},
             'sourceImage': source.get('sourceImage') or source.get('image'),
+            'sourceName': source.get('sourceName') or source.get('name'),
+            'sourceCn': source.get('sourceCn', source.get('cn')),
+            'sourceScryfallId': source.get('sourceScryfallId'),
             'scryfallId': card.get('scryfallId'), 'language': source['language']}
 
 
@@ -253,22 +309,35 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         raise ValueError('BIGWEB publication requires an explicitly completed directory snapshot')
     progress = read(str(bigweb_progress), default={}) if bigweb_progress else {}
     records = list(raw_records(hr, cr, matched, compare, catalog, extra))
+    path = Path(catalog_path or input_dir / '.cache/hareruya-scryfall/default.jsonl.gz')
     if bigweb['items']:
-        path = Path(catalog_path or input_dir / '.cache/hareruya-scryfall/default.jsonl.gz')
         aliases = defaultdict(set)
         for r in hr['items']:
             if r.get('name') and r.get('nameJa'): aliases[name_key(r['name'])].add(name_key(r['nameJa']))
         index, unique = bigweb_indexes(read_cards(path), aliases) if path.exists() else ({}, {})
         for source in bigweb['items']:
-            if source.get('buyJpy', 0) <= 0: continue
+            if not positive_price(source.get('buyJpy')): continue
             row = normalize({**source, 'store': 'bigweb_online'})
             row = normalize(resolve_bigweb(row, index, unique))
             row['identityResolved'] = row['matchStatus'] == 'verified'; records.append(row)
+    needed = {r.get('scryfallId') for r in records if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
+    references = identity_references(ck['cards'], path, needed)
+    cn_indexes = chinese_name_index(ck['cards'])
+    identity_mismatches = 0; cn_corrected = 0; cn_omitted = 0
+    for row in records:
+        row['sourceName'] = row.get('name'); row['sourceCn'] = row.get('cn')
+        if row.get('identityResolved') and not name_matches_identity(row, references):
+            row['sourceScryfallId'] = row.pop('scryfallId', None)
+            row.update(identityResolved=False, matchStatus='identityNameMismatch')
+            identity_mismatches += 1
     usd_jpy = float(fx['rates']['JPY']); jpy_cny = float(hr['meta']['jpyCny'])
     cards = {}; buys = defaultdict(list); sales = defaultdict(list); quote_ids = set()
     def add_card(row, identity):
         if identity not in cards:
             cards[identity] = {field: row.get(field) for field in CARD_FIELDS}
+            reference = references.get(row.get('scryfallId'))
+            if reference and name_matches_identity(row, references): cards[identity]['name'] = reference['name']
+            cards[identity]['cn'], cards[identity]['cnSource'] = trusted_chinese_name(cards[identity], cn_indexes)
             cards[identity].update(key=identity, quotes=[])
         return cards[identity]
     for row in records:
@@ -276,6 +345,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             identity = key(row['scryfallId'], row['foil'], row['language'])
         else: identity = ':'.join(str(row.get(k, '')) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))
         card = add_card(row, identity)
+        if row.get('cn') and row['cn'] != card.get('cn'):
+            if card.get('cn'): cn_corrected += 1
+            else: cn_omitted += 1
         quote = make_offer(card, row['store'], row['buyJpy'], row.get('capturedAt'), row.get('sourceUrl'),
                            row['matchStatus'] == 'verified', row.get('quantity'), failed=bool(row.get('failed')), source=row)
         if quote['id'] in quote_ids: raise ValueError('Duplicate source quote ID: ' + quote['id'])
@@ -300,8 +372,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         pid = str(proof['productId']); row = by_product.get((pid, 'EN'), {})
         price = row.get('sale', {}).get('EN', {}).get('NM')
         if not price or row.get('retailVerified') is not True: continue
+        if not name_matches_identity(proof, references) or not name_matches_identity({**row, 'scryfallId': proof['scryfallId']}, references): continue
         identity = key(proof['scryfallId'], proof['finish'] == 'foil', 'EN')
-        source = normalize({**proof, 'sourceProductId': pid, 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
+        source = normalize({**proof, 'sourceProductId': pid, 'sourceCn': row.get('cn'), 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
         card = add_card(source, identity)
         sales[identity].append(make_offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),
                             quantity=(row.get('saleStock') or {}).get('EN', {}).get('NM'), failed=bool(row.get('saleCaptureError')), source=source))
@@ -310,6 +383,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     ck_index = defaultdict(list)
     for row in ck['cards']:
         if not row.get('scryfallId') or row.get('foil') is None or SPECIAL.search(row.get('variation', '')) or NON_ENGLISH.search(row.get('edition', '') + ' ' + row.get('variation', '')): continue
+        if not name_matches_identity(row, references): continue
         identity = key(row['scryfallId'], row['foil'], 'EN')
         if identity in cards: ck_index[identity].append(row)
     for identity, rows in ck_index.items():
@@ -352,7 +426,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             bw['coverageStatus'] = 'snapshotComplete' if bm.get('complete') is True or bm.get('coverage') == 'completePublicDirectory' else 'partial'
             bw['snapshotId'] = bm.get('snapshotId'); bw['completedAt'] = bm.get('completedAt')
             bw['catalogItems'] = bm.get('totalCatalogItems', len(bigweb['items']))
-            bw['exclusions'] = {'nonPositivePrice': sum(r.get('buyJpy', 0) <= 0 for r in bigweb['items'])}
+            bw['exclusions'] = {'nonPositivePrice': sum(not positive_price(r.get('buyJpy')) for r in bigweb['items'])}
     all_quotes = defaultdict(list)
     for card in rows:
         for q in card['quotes']: all_quotes[q['store']].append(q)
@@ -371,6 +445,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             'scope': 'All positive source quotes displayed; spreads require exact printing, same language/finish, card product and NM on both sides.',
             'retailSources': ['ck', 'hareruya'], 'buySources': ['ck'] + [s['id'] for s in sources if s['displayQuotes']]}
     meta.update(bigwebSnapshotId=bigweb.get('meta', {}).get('snapshotId'), bigwebCompletedAt=bigweb.get('meta', {}).get('completedAt'))
+    meta.update(identityNameMismatchesExcluded=identity_mismatches, sourceCnCorrected=cn_corrected, sourceCnOmitted=cn_omitted)
     shards = []
     for source in sources:
         for product_type in ('card', 'sealed'):

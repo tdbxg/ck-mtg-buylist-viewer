@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from build_japan_market import bigweb_indexes, build, condition, normalize, raw_records, resolve_bigweb, write
+from build_japan_market import bigweb_indexes, build, chinese_name_index, condition, normalize, raw_records, resolve_bigweb, trusted_chinese_name, write
 from collect_japan_shops import parse_bigmagic, resolve
 
 
@@ -95,17 +95,17 @@ class LosslessBuilderTests(unittest.TestCase):
             catalog = root / 'catalog.jsonl.gz'
             catalog.write_bytes(gzip.compress(json.dumps({'id': 'exact-bw', 'name': 'Known', 'lang': 'en', 'set': 'abc', 'collector_number': '2', 'finishes': ['foil', 'nonfoil']}).encode()))
             base = {'store': 'bigweb_online', 'name': 'Known', 'rawSet': 'ABC', 'collectorNumber': '2', 'language': 'EN', 'productType': 'card', 'finish': 'nonfoil', 'foil': False, 'condition': 'NM', 'buyJpy': 900, 'unit': 'card'}
-            snapshot = {'meta': {'snapshotId': 'scan-1', 'completedAt': '2026-12-04T01:00:00Z', 'totalCatalogItems': 4, 'coverage': 'completePublicDirectory'},
+            snapshot = {'meta': {'snapshotId': 'scan-1', 'completedAt': '2026-12-04T01:00:00Z', 'totalCatalogItems': 5, 'coverage': 'completePublicDirectory'},
                         'stores': [{'id': 'bigweb_online', 'name': 'BIGWEB'}], 'items': [
                             {**base, 'id': 'b1'}, {**base, 'id': 'b2', 'finish': 'etched', 'foil': None},
-                            {**base, 'id': 'b3', 'collectorNumber': ''}, {**base, 'id': 'b4', 'buyJpy': 0}]}
+                            {**base, 'id': 'b3', 'collectorNumber': ''}, {**base, 'id': 'b4', 'buyJpy': 0}, {**base, 'id': 'b5', 'buyJpy': None}]}
             path = root / 'bigweb-complete.json.gz'; write(path.name, snapshot, root)
             with contextlib.redirect_stdout(io.StringIO()): manifest = build(root, root / 'out', path, catalog_path=catalog)
             store = next(s for s in manifest['stores'] if s['id'] == 'bigweb_online')
-            self.assertEqual((store['displayQuotes'], store['verifiedQuotes'], store['catalogItems']), (3, 2, 4))
+            self.assertEqual((store['displayQuotes'], store['verifiedQuotes'], store['catalogItems']), (3, 2, 5))
             self.assertEqual(store['snapshotId'], 'scan-1')
             self.assertEqual(store['coverageStatus'], 'snapshotComplete')
-            self.assertEqual(store['exclusions']['nonPositivePrice'], 1)
+            self.assertEqual(store['exclusions']['nonPositivePrice'], 2)
             self.assertEqual(store['matchReasons'], {'verified': 2, 'specialFinish': 1})
             snapshot['meta'].pop('completedAt'); write(path.name, snapshot, root)
             with self.assertRaisesRegex(ValueError, 'completed directory snapshot'):
@@ -134,6 +134,39 @@ class LosslessBuilderTests(unittest.TestCase):
         self.assertEqual(condition('〔NM-〕'), 'PLD')
         self.assertEqual(condition('〔PR〕'), 'DAMAGED')
         self.assertEqual(condition('unspecified'), 'unknown')
+
+    def test_chinese_display_requires_the_exact_english_name(self):
+        index = chinese_name_index([
+            {'scryfallId': 'wastes', 'name': 'Adarkar Wastes', 'cn': '阿达卡荒野'},
+            {'scryfallId': 'armor', 'name': 'Armor of Faith', 'cn': '信念之铠'},
+        ])
+        self.assertEqual(trusted_chinese_name({'scryfallId': 'wastes', 'name': 'Adarkar Wastes', 'cn': '信念之铠'}, index)[0], '阿达卡荒野')
+        self.assertEqual(trusted_chinese_name({'scryfallId': 'armor', 'name': 'Unknown Card', 'cn': '信念之铠'}, index)[0], '')
+        # Even a reused print ID cannot transfer the other card's translation.
+        self.assertEqual(trusted_chinese_name({'scryfallId': 'armor', 'name': 'Adarkar Wastes'}, index)[0], '阿达卡荒野')
+
+    def test_polluted_source_cn_is_preserved_as_evidence_and_wrong_identity_is_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); fixture = self.fixture()
+            fixture['hareruya_prices_light.json.gz']['items'][1]['cn'] = 'Wrong Chinese Name'
+            fixture['hareruya_prices_light.json.gz']['items'].append({'productId': '4', 'name': 'Different Card', 'language': 'EN', 'foil': False, 'buy': {'EN': 9000}})
+            fixture['hareruya_opportunity_catalog.json.gz']['items'].append({'productId': '4', 'name': 'Different Card', 'language': 'EN', 'matchStatus': 'verified', 'finish': 'nonfoil', 'scryfallId': 'exact', 'set': 'abc', 'collectorNumber': '2'})
+            fixture['data.json.gz']['cards'] = [{'sku': 'ABC-2', 'scryfallId': 'exact', 'name': 'Known', 'cn': '正确中文名', 'foil': False, 'ckUrl': 'https://ck.test/exact', 'conditions': {'nm_price': 1, 'nm_qty': 1}}]
+            for name, value in fixture.items(): write(name, value, root)
+            with contextlib.redirect_stdout(io.StringIO()): manifest = build(root, root / 'out')
+            data = json.loads(gzip.decompress((root / 'out/japan-market.json.gz').read_bytes()))
+            canonical = next(r for r in data['items'] if r['key'] == 'exact|0|EN')
+            self.assertEqual(canonical['cn'], '正确中文名')
+            q = next(q for q in canonical['quotes'] if q['store'] == 'hareruya')
+            self.assertEqual(q['sourceCn'], 'Wrong Chinese Name')
+            rejected = next(r for r in data['items'] if r['sourceProductId'] == '4')
+            self.assertEqual(rejected['matchStatus'], 'identityNameMismatch')
+            self.assertIsNone(rejected['scryfallId'])
+            self.assertEqual(rejected['quotes'][0]['priceJpy'], 9000)
+            self.assertEqual(rejected['quotes'][0]['sourceScryfallId'], 'exact')
+            self.assertEqual(manifest['meta']['validQuotes'], 7)
+            opportunities = json.loads(gzip.decompress((root / 'out/japan-opportunities.json.gz').read_bytes()))
+            self.assertTrue(all(r['buy']['sourceProductId'] != '4' for r in opportunities['items']))
 
 
 if __name__ == '__main__': unittest.main()

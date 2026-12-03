@@ -24,8 +24,13 @@
   const unitName = (row, quote = {}) => units[quote.unit || row.unit] || quote.unit || row.unit || (MarketCore.productType(row) === 'sealed' ? '件' : '张');
   const finishName = row => finishes[MarketCore.finishOf(row)] || finishes.special;
   const conditionName = value => conditions[value] || value || conditions.unknown;
+  const sourceConditionName = quote => {
+    const raw = quote.conditionRaw;
+    const labels = typeof raw === 'string' ? [raw] : [raw?.web, raw?.name];
+    return labels.find(label => typeof label === 'string' && label.trim())?.trim() || '';
+  };
   const quoteConditionName = quote => {
-    const raw = String(quote.conditionRaw || '').trim();
+    const raw = sourceConditionName(quote);
     const normalized = quote.condition || 'unknown';
     return conditionName(normalized) + (raw && raw.toUpperCase() !== normalized.toUpperCase() ? ` · 原店 ${raw}` : '');
   };
@@ -69,7 +74,12 @@
     const original = q => q.currency === 'USD' ? `$${fmt(q.originalPrice, 2)} ≈ ${yen(q.priceJpy)}` : yen(q.priceJpy);
     return `<article class="route">${identity(row)}<div class="step"><span class="step-label">买入 · NM 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small>${stock(row.sale.quantity)} · ${time(row.sale.capturedAt)}</small><a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))} · ${time(row.buy.capturedAt)}</small><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.recent ? 'good' : ''}">${c.recent ? '有货 · 近期报价' : esc(c.reasons.join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
   }
+  function sourceInterrupted(source) {
+    const p = source.progress || {};
+    return Boolean(p.error || ['rejected', 'error', 'paused', 'retained'].includes(p.snapshotState) || ['rejected', 'error', 'paused', 'retained'].includes(p.status));
+  }
   function coverageName(source) {
+    if (sourceInterrupted(source)) return source.completedAt || source.progress?.lastSuccess?.completedAt ? '采集待恢复 · 上次完整快照保留' : '采集待恢复';
     const value = source.coverageStatus || source.status;
     if (['collecting', 'in_progress', 'pending'].includes(value)) return '全目录采集中';
     if (['complete', 'full', 'full_catalog'].includes(value)) return '完整公开目录';
@@ -83,13 +93,20 @@
   function sourceProgress(source) {
     const p = source.progress;
     if (!p) return '';
-    if (p.totalPages || p.pagesTotal) return `已读取 ${fmt(p.completedPages ?? p.pagesCompleted ?? p.pagesDone ?? 0)} / ${fmt(p.totalPages ?? p.pagesTotal)} 页`;
-    if (p.categories) {
-      const categories = Array.isArray(p.categories) ? p.categories : Object.values(p.categories);
-      const total = categories.reduce((n, c) => n + Number(c.totalPages || c.pagesTotal || c.pageCount || 0), 0);
-      const done = categories.reduce((n, c) => n + Number(c.completedPages ?? c.pagesCompleted ?? c.pagesDone ?? (c.nextPage ? c.nextPage - 1 : 0)), 0);
-      if (total) return `已读取 ${fmt(done)} / ${fmt(total)} 页`;
+    const scope = p.categories || p.partitions;
+    if (scope) {
+      const all = Array.isArray(scope) ? scope : Object.values(scope);
+      const selected = all.filter(c => (c.productType || c.type) === (opportunities ? 'card' : category));
+      const parts = all.some(c => c.productType || c.type) ? selected : all;
+      const items = parts.reduce((n, c) => n + Number(c.totalItems || 0), 0);
+      const doneItems = parts.reduce((n, c) => n + Number(c.completedItems || 0), 0);
+      const pages = parts.reduce((n, c) => n + Number(c.totalPages || c.pagesTotal || c.pageCount || 0), 0);
+      const donePages = parts.reduce((n, c) => n + Number(c.completedPages ?? c.pagesCompleted ?? c.pagesDone ?? (c.nextPage ? c.nextPage - 1 : 0)), 0);
+      if (items) return `已读取 ${fmt(doneItems)} / ${fmt(items)} 项${pages ? ` · ${fmt(donePages)} / ${fmt(pages)} 页` : ''}`;
+      if (pages) return `已读取 ${fmt(donePages)} / ${fmt(pages)} 页`;
     }
+    if (p.totalItems) return `已读取 ${fmt(p.completedItems || 0)} / ${fmt(p.totalItems)} 项`;
+    if (p.totalPages || p.pagesTotal) return `已读取 ${fmt(p.completedPages ?? p.pagesCompleted ?? p.pagesDone ?? 0)} / ${fmt(p.totalPages ?? p.pagesTotal)} 页`;
     return '';
   }
   function categoryCount(source) {
@@ -99,13 +116,13 @@
   function renderSources() {
     if (!payload) return;
     $('sources').innerHTML = payload.stores.map(s => {
-      const count = categoryCount(s), progress = sourceProgress(s);
+      const count = categoryCount(s), progress = sourceProgress(s), interrupted = sourceInterrupted(s);
       const noSealed = !opportunities && category === 'sealed' && !count;
-      const coverage = noSealed ? '暂无密封公开报价' : coverageName(s);
-      const warning = ['partial', 'retained', 'collecting', 'pending', 'in_progress'].includes(s.coverageStatus || s.status);
-      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed ? '0' : progress || /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span><small>${!opportunities && category === 'sealed' ? '原店规格 · 盒 / 包 / 套分别计价' : `${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}`}</small><small>${progress ? esc(progress) : time(s.capturedAt)}</small></button>`;
+      const coverage = noSealed ? `暂无密封公开报价${interrupted ? ` · ${coverageName(s)}` : ''}` : coverageName(s);
+      const warning = interrupted || ['partial', 'retained', 'collecting', 'pending', 'in_progress'].includes(s.coverageStatus || s.status);
+      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed ? '0' : interrupted ? '待恢复' : /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span><small>${!opportunities && category === 'sealed' ? '原店规格 · 盒 / 包 / 套分别计价' : `${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}`}</small><small>${progress ? esc(progress) : time(s.capturedAt)}</small></button>`;
     }).join('');
-    $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间，显示采集时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
+    $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(sourceInterrupted(s) ? coverageName(s) : s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间，显示采集时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
     if (!opportunities) {
       $('cardQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.cardQuotes ?? s.displayQuotes ?? 0), 0));
       $('sealedQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.sealedQuotes || 0), 0));
@@ -218,7 +235,11 @@
         directorySaved = result.fromSaved;
         manifest = Array.isArray(result.data.shards) ? result.data : null;
         payload = manifest ? {meta: manifest.meta, stores: manifest.stores, items: []} : result.data;
-        if (manifest) loader.retain(manifest.shards.map(s => s.url));
+        if (manifest) {
+          const urls = manifest.shards.map(s => s.url);
+          loader.retain(urls);
+          void JapanCache.pruneShards?.(urls);
+        }
         populateStores(); renderSources(); updateStatus();
         await loadSelection();
       }
@@ -257,7 +278,7 @@
     const quote = value => '"' + String(value ?? '').replace(/^\s*[=+@-]/, "'$&").replace(/"/g, '""') + '"';
     const complete = opportunities || activeProgress.complete;
     const coverage = complete ? '所选范围已加载' : '部分结果：所选范围未加载完整';
-    const rows = opportunities ? [['牌名', '系列', '编号', '语言', '闪别', '买入店铺', '售价JPY', '回收店铺', '回收价JPY', '已填费用后JPY', '状态', '售价时间', '回收时间', '售价库存', '回收上限', '每张费用CNY', '额外成本百分比', 'CK回收百分比', '汇率时间', '买入来源', '回收来源'], ...result.map(r => [r.name, r.set, r.collectorNumber, r.language, finishName(r), shopName(r.sale.store), r.sale.priceJpy, shopName(r.buy.store), r.buy.priceJpy, r.calculation.net.toFixed(2), r.calculation.reasons.join(' / ') || '有货近期', r.sale.capturedAt, r.buy.capturedAt, r.sale.quantity, r.buy.quantity, settings().feeCny, settings().taxPercent, settings().ckPayout, payload.meta.fxSourceAt, r.sale.url, r.buy.url])] : [['产品类型', '原店商品编号', '牌名或产品名', '系列', '编号', '语言', '闪别', '品相', '原店品相', '单位', '店铺', '回收价JPY', '回收限额', '版本核对', '采集时间', '来源', '导出覆盖'], ...result.flatMap(r => r.quotes.map(q => [MarketCore.productType(r) === 'sealed' ? '密封' : '单卡', q.sourceProductId || r.sourceProductId, r.name || r.nameJa || r.rawName, r.set || r.rawSet, r.collectorNumber, r.language, MarketCore.productType(r) === 'sealed' ? '' : finishName(q), MarketCore.productType(r) === 'sealed' ? '' : conditionName(q.condition), q.conditionRaw || '', unitName(r, q), shopName(q.store), q.priceJpy, q.quantity, q.verified ? '已核对' : MarketCore.productType(r) === 'sealed' ? '原店密封报价' : matchReason(q.matchStatus), q.capturedAt, q.url, coverage]))];
+    const rows = opportunities ? [['牌名', '系列', '编号', '语言', '闪别', '买入店铺', '售价JPY', '回收店铺', '回收价JPY', '已填费用后JPY', '状态', '售价时间', '回收时间', '售价库存', '回收上限', '每张费用CNY', '额外成本百分比', 'CK回收百分比', '汇率时间', '买入来源', '回收来源'], ...result.map(r => [r.name, r.set, r.collectorNumber, r.language, finishName(r), shopName(r.sale.store), r.sale.priceJpy, shopName(r.buy.store), r.buy.priceJpy, r.calculation.net.toFixed(2), r.calculation.reasons.join(' / ') || '有货近期', r.sale.capturedAt, r.buy.capturedAt, r.sale.quantity, r.buy.quantity, settings().feeCny, settings().taxPercent, settings().ckPayout, payload.meta.fxSourceAt, r.sale.url, r.buy.url])] : [['产品类型', '原店商品编号', '牌名或产品名', '系列', '编号', '语言', '闪别', '品相', '原店品相', '单位', '店铺', '回收价JPY', '回收限额', '版本核对', '采集时间', '来源', '导出覆盖'], ...result.flatMap(r => r.quotes.map(q => [MarketCore.productType(r) === 'sealed' ? '密封' : '单卡', q.sourceProductId || r.sourceProductId, r.name || r.nameJa || r.rawName, r.set || r.rawSet, r.collectorNumber, r.language, MarketCore.productType(r) === 'sealed' ? '' : finishName(q), MarketCore.productType(r) === 'sealed' ? '' : conditionName(q.condition), sourceConditionName(q), unitName(r, q), shopName(q.store), q.priceJpy, q.quantity, q.verified ? '已核对' : MarketCore.productType(r) === 'sealed' ? '原店密封报价' : matchReason(q.matchStatus), q.capturedAt, q.url, coverage]))];
     const blob = new Blob(['\ufeff' + rows.map(r => r.map(quote).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = opportunities ? '跨店差价.csv' : `日本店铺${category === 'sealed' ? '密封产品' : '单卡回收价'}${complete ? '' : '-部分结果'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
