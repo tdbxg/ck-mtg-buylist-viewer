@@ -259,6 +259,7 @@ def main() -> int:
     payload = {
         "meta": {
             "source": "cardrush.media/mtg/buying_prices",
+            "collectedAt": raw.get("meta", {}).get("collectedAt"),
             "rawItems": len(rows),
             "matchedItems": len(matched),
             "reasons": reasons,

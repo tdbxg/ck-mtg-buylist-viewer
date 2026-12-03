@@ -88,13 +88,13 @@ function render(){
 }
 async function loadCatalog(path,at){
   if(path!=="hareruya_opportunity_catalog.json.gz")throw Error("全量报价路径不正确");
-  const response=await fetch(`./${path}?v=${encodeURIComponent(at)}`,{cache:"no-store"});if(!response.ok)throw Error(`全量报价 HTTP ${response.status}`);
+  const response=await fetch(`./${path}`,{cache:"no-cache"});if(!response.ok)throw Error(`全量报价 HTTP ${response.status}`);
   if("DecompressionStream" in window&&response.body){try{return await new Response(response.clone().body.pipeThrough(new DecompressionStream("gzip"))).json();}catch{}}
   const b=new Uint8Array(await response.arrayBuffer());return JSON.parse(b[0]===0x1f&&b[1]===0x8b?window.pako.inflate(b,{to:"string"}):new TextDecoder().decode(b));
 }
 async function load(){
   if($("#reloadOpportunities").disabled)return;$("#reloadOpportunities").disabled=true;
-  try{const response=await fetch(`./hareruya_opportunities.json?v=${Date.now()}`,{cache:"no-store"});if(!response.ok)throw Error(`HTTP ${response.status}`);const data=await response.json();
+  try{const response=await fetch("./hareruya_opportunities.json",{cache:"no-cache"});if(!response.ok)throw Error(`HTTP ${response.status}`);const data=await response.json();
     if(!Array.isArray(data.items)||!Array.isArray(data.reverseItems)||!data.meta?.catalog)throw Error("双向报价数据尚未更新");
     if(state.data?.meta.generatedAt===data.meta.generatedAt){render();return;}
     const c=await loadCatalog(data.meta.catalog.path,data.meta.generatedAt);if(c.meta?.generatedAt!==data.meta.generatedAt||c.items?.length!==data.meta.screenedEnglish)throw Error("全量报价与榜单批次不一致");

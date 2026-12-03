@@ -96,10 +96,12 @@ jobs:
         continue-on-error: true
         run: |
           python - <<'PY'
-          import subprocess, time
+          import subprocess, sys
           from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from collect_cardrush_buylist import needs_refresh
           raw = Path('cardrush_buylist_raw.json.gz')
-          if not raw.exists() or time.time() - raw.stat().st_mtime > 86400:
+          if needs_refresh(raw):
               subprocess.run(['python', 'scripts/collect_cardrush_buylist.py'], check=True)
           subprocess.run(['python', 'scripts/match_cardrush_buylist.py'], check=True)
           subprocess.run(['python', 'scripts/build_cardrush_hareruya_compare.py'], check=True)

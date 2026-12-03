@@ -17,6 +17,8 @@ import re
 import sys
 import time
 import urllib.request
+from datetime import datetime, timezone
+from urllib.error import HTTPError
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +38,20 @@ NEXT_DATA_RE = re.compile(
     r'<script id="__NEXT_DATA__" type="application/json"[^>]*>(.*?)</script>',
     re.DOTALL,
 )
+
+
+def needs_refresh(path=OUTPUT_RAW, now=None, max_age_seconds=86400):
+    """Checkout mtimes are new even when the quotes in the file are old."""
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            payload = json.load(stream)
+        at = datetime.fromisoformat(payload["meta"]["collectedAt"].replace("Z", "+00:00"))
+        if at.tzinfo is None or not payload.get("items"):
+            return True
+        age = ((now or datetime.now(timezone.utc)) - at).total_seconds()
+        return not 0 <= age < max_age_seconds
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True
 
 
 def fetch_html(url: str) -> str:
@@ -59,6 +75,11 @@ def fetch_page(page: int) -> tuple[list[dict], int, str]:
             data = json.loads(match.group(1))
             props = data["props"]["pageProps"]
             return props.get("buyingPrices", []), int(props.get("lastPage", 0)), str(props.get("updatedAt", ""))
+        except HTTPError as exc:
+            if exc.code in {401, 403, 407, 429, 451}:
+                raise
+            last_error = exc
+            time.sleep(1.5 * (attempt + 1))
         except Exception as exc:  # noqa: BLE001 - retry transient failures
             last_error = exc
             time.sleep(1.5 * (attempt + 1))
@@ -67,29 +88,32 @@ def fetch_page(page: int) -> tuple[list[dict], int, str]:
 
 def main() -> int:
     rows, last_page, updated_at = fetch_page(1)
+    if not rows or not 1 <= last_page <= 1000 or not updated_at:
+        raise ValueError("Invalid first page; previous Card Rush snapshot retained")
     print(f"lastPage={last_page} updatedAt={updated_at} firstRows={len(rows)}", flush=True)
 
     seen: dict[int, dict] = {}
     start_page = 1
     if CHECKPOINT.exists():
         ck = json.loads(CHECKPOINT.read_text(encoding="utf-8"))
-        seen = {int(k): v for k, v in ck.get("seen", {}).items()}
-        start_page = int(ck.get("next_page", 1))
-        last_page = int(ck.get("last_page", last_page))
-        updated_at = ck.get("updated_at", updated_at)
-        print(f"resumed from checkpoint at page {start_page} ({len(seen)} rows so far)", flush=True)
+        if (ck.get("updated_at") == updated_at and ck.get("last_page") == last_page
+                and 0 <= time.time() - ck.get("saved_at", 0) < 86400
+                and 1 <= int(ck.get("next_page", 1)) <= last_page + 1):
+            seen = {int(k): v for k, v in ck.get("seen", {}).items()}
+            start_page = int(ck.get("next_page", 1))
+            print(f"resumed from checkpoint at page {start_page} ({len(seen)} rows so far)", flush=True)
 
     for page in range(start_page, last_page + 1):
-        page_rows, _, page_updated = fetch_page(page)
-        if page_updated:
-            updated_at = page_updated
+        page_rows, page_count, page_updated = (rows, last_page, updated_at) if page == 1 else fetch_page(page)
+        if not page_rows or page_count != last_page or page_updated != updated_at:
+            raise ValueError("Card Rush pages changed during capture; previous snapshot retained")
         for row in page_rows:
             rid = row.get("id")
             if rid is not None:
                 seen[int(rid)] = row
         if page % CHECKPOINT_EVERY == 0 or page == last_page:
             CHECKPOINT.write_text(json.dumps(
-                {"next_page": page + 1, "last_page": last_page, "updated_at": updated_at,
+                {"next_page": page + 1, "last_page": last_page, "updated_at": updated_at, "saved_at": time.time(),
                  "seen": {str(k): v for k, v in seen.items()}},
                 ensure_ascii=False,
             ), encoding="utf-8")

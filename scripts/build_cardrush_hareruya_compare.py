@@ -199,6 +199,7 @@ def resolve_hareruya(
                 continue
             out[(sid, foil_flag, lang)] = {
                 "price": int(price),
+                "capturedAt": it.get("buyCapturedAt") or it.get("capturedAt"),
                 "buyUrl": str(it.get("buyUrl") or ""),
                 "name": it.get("name") or "",
                 "nameJa": it.get("nameJa") or "",
@@ -293,8 +294,10 @@ def main() -> int:
             "isHot": bool(crow.get("isHot")),
             "displayCategory": crow.get("displayCategory") or "",
             "cardrushBuyJpy": crow.get("buyPriceJpy"),
+            "cardrushCapturedAt": cr.get("meta", {}).get("collectedAt") if crow else None,
             "cardrushUrl": ("https://cardrush.media/mtg/buying_prices?name=" + quote_plus(str(name_en))) if crow else "",
             "hareruyaBuyJpy": hrow.get("price"),
+            "hareruyaCapturedAt": hrow.get("capturedAt"),
             "hareruyaUrl": hrow.get("buyUrl") or "",
         })
 
@@ -302,6 +305,8 @@ def main() -> int:
     payload = {
         "meta": {
             "source": "cardrush_buylist_matched UNION hareruya_prices_light",
+            "cardrushCollectedAt": cr.get("meta", {}).get("collectedAt"),
+            "hareruyaDataAt": hr.get("meta", {}).get("lastSuccessfulAt") or hr.get("meta", {}).get("generatedAt"),
             "items": len(items),
             "withHareruya": sum(1 for r in items if r["hareruyaBuyJpy"] is not None),
             "withCardrush": sum(1 for r in items if r["cardrushBuyJpy"] is not None),

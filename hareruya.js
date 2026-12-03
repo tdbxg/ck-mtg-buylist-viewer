@@ -24,6 +24,7 @@ const state = {
   freshOnly: false,
   watchedOnly: false,
   fullLoaded: false,
+  refreshError: "",
 };
 
 const els = {
@@ -187,7 +188,7 @@ function saveCart() {
 
 function isFresh(row) {
   const age = Date.now() - Date.parse(row.buyCapturedAt || row.capturedAt || "");
-  return Number.isFinite(age) && age < 24 * 3600 * 1000 && !row.captureError;
+  return Number.isFinite(age) && age >= 0 && age < 24 * 3600 * 1000 && !row.captureError && Number.isFinite(row.buy?.[row.language]);
 }
 
 function timeLabel(value) {
@@ -568,35 +569,12 @@ function bindEvents() {
   });
 }
 
-async function ensurePako() {
-  if (window.pako?.inflate) return;
-  await new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "./pako_inflate.min.js?v=20260706-pako";
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.appendChild(script);
-  });
-  if (!window.pako?.inflate) throw new Error("本地 gzip 解压库未加载");
-}
-
-async function loadGzipJson(url) {
-  const response = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  if ("DecompressionStream" in window && response.body) {
-    try {
-      const stream = response.clone().body.pipeThrough(new DecompressionStream("gzip"));
-      return await new Response(stream).json();
-    } catch (error) {
-      console.warn("原生 gzip 解压失败，回退 pako", error);
-    }
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
-    return JSON.parse(new TextDecoder("utf-8").decode(bytes));
-  }
-  await ensurePako();
-  return JSON.parse(window.pako.inflate(bytes, { to: "string" }));
+const PRICE_FAST = "./hareruya_prices_fast.json.gz";
+const PRICE_FULL = "./hareruya_prices_light.json.gz";
+function validPrices(data) { return Boolean(data?.meta && Array.isArray(data.items)); }
+function quoteCounts() {
+  const fresh = state.payload.items.filter(isFresh).length;
+  return { fresh, stale: state.payload.items.length - fresh };
 }
 
 function applyPayload() {
@@ -610,10 +588,12 @@ function applyPayload() {
   els.jpyRate.textContent = meta.jpyCny ? Number(meta.jpyCny).toFixed(4) : "-";
   els.updatedAt.textContent = timeLabel(meta.lastSuccessfulAt || meta.generatedAt);
   const verifiedRetail = Number(meta.verifiedRetailItems || 0).toLocaleString("zh-CN");
-  const fresh = Number(meta.freshItems || state.payload.items.filter(isFresh).length || 0);
-  const stale = Number(meta.staleItems || 0);
+  const { fresh, stale } = quoteCounts();
   const interval = Number(meta.refreshIntervalMinutes || 30);
-  els.metaLine.textContent = `24小时内核价 ${fresh.toLocaleString("zh-CN")} 条 ｜ 历史报价 ${stale.toLocaleString("zh-CN")} 条 ｜ 已验证品相售价 ${verifiedRetail} 条 ｜ 每${interval}分钟采集${meta.failures?.length ? ` ｜ ${meta.failures.length} 项采集失败` : ""}`;
+  els.metaLine.textContent = `24小时内核价 ${fresh.toLocaleString("zh-CN")} 条 ｜ 历史报价 ${stale.toLocaleString("zh-CN")} 条 ｜ 已验证品相售价 ${verifiedRetail} 条 ｜ 采集计划每${interval}分钟${meta.failures?.length ? ` ｜ ${meta.failures.length} 项采集失败` : ""}`;
+  const lastSuccess = Date.parse(meta.lastSuccessfulAt || meta.generatedAt || "");
+  if (!Number.isFinite(lastSuccess) || Date.now() - lastSuccess >= 86400000) els.metaLine.textContent += " ｜ 采集数据已超过24小时，历史价格仅供参考";
+  if (state.refreshError) els.metaLine.textContent += ` ｜ 更新失败，显示上次保存的报价：${state.refreshError}`;
   populateSets();
   els.setSelect.value = state.set;
   render();
@@ -627,7 +607,7 @@ function updateDataHint() {
   const button = document.querySelector("#showAllButton");
   if (!hint) return;
   const meta = state.payload?.meta || {};
-  const stale = Number(meta.staleItems || 0);
+  const stale = state.payload ? quoteCounts().stale : 0;
   if (state.freshOnly) {
     hint.hidden = false;
     if (state.fullLoaded) {
@@ -644,21 +624,25 @@ function updateDataHint() {
 
 async function reloadPrices() {
   const button = document.querySelector("#refreshButton");
+  if (button.disabled) return;
   button.disabled = true;
   try {
-    state.fullLoaded = false;
-    state.payload = await loadGzipJson("./hareruya_prices_fast.json.gz");
-    applyPayload();
-    loadGzipJson("./hareruya_prices_light.json.gz").then((full) => {
-      if (!full || !Array.isArray(full.items)) return;
-      state.payload = full;
-      state.fullLoaded = true;
+    // Keep the full saved directory visible while checking for a new snapshot.
+    if (!state.fullLoaded) {
+      const fast = await JapanCache.load(PRICE_FAST, validPrices);
+      state.payload = fast;
       applyPayload();
-    }).catch((error) => {
-      console.warn("全量晴屋目录加载失败，保留快速子集", error);
-    });
+    }
+    const full = await JapanCache.load(PRICE_FULL, validPrices);
+    if (Date.parse(full.meta.generatedAt) < Date.parse(state.payload?.meta?.generatedAt)) throw new Error("发布版本正在更新，请稍后刷新");
+    state.payload = full;
+    state.fullLoaded = true;
+    state.refreshError = "";
+    applyPayload();
   } catch (error) {
-    els.metaLine.textContent = `价格刷新失败，保留当前结果：${error.message}`;
+    state.refreshError = error.message;
+    if (state.payload) applyPayload();
+    else els.metaLine.textContent = `尚无可用报价：${error.message}`;
   } finally {
     button.disabled = false;
   }
@@ -668,7 +652,15 @@ async function init() {
   loadPersisted();
   readControls();
   bindEvents();
+  const cached = await JapanCache.read(PRICE_FULL);
+  if (validPrices(cached)) {
+    state.payload = cached;
+    state.fullLoaded = true;
+    applyPayload();
+    els.metaLine.textContent += " ｜ 已显示上次保存的数据，正在检查更新";
+  }
   await reloadPrices();
+  setInterval(() => { if (state.payload) applyPayload(); }, 60000);
 }
 
 init().catch((error) => {

@@ -66,7 +66,7 @@ function render() {
 async function load() {
   $("#reloadRank").disabled = true;
   try {
-    const response = await fetch(`./hareruya_movers.json?v=${Date.now()}`,{cache:"no-store"});
+    const response = await fetch("./hareruya_movers.json",{cache:"no-cache"});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!data.cards || !data.periods?.day?.buy) throw new Error("榜单格式不正确");

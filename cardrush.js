@@ -77,31 +77,6 @@ function categoryLabel(value) {
   }[value] || value || "";
 }
 
-async function ensurePako() {
-  if (window.pako?.inflate) return;
-  await new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "./pako_inflate.min.js?v=20260706-pako";
-    s.onload = resolve; s.onerror = reject;
-    document.head.appendChild(s);
-  });
-  if (!window.pako?.inflate) throw new Error("本地 gzip 解压库未加载");
-}
-
-async function loadGzipJson(url) {
-  const response = await fetch(`${url}?v=${Date.now()}`, { cache: "no-store" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  if ("DecompressionStream" in window && response.body) {
-    try {
-      const stream = response.clone().body.pipeThrough(new DecompressionStream("gzip"));
-      return await new Response(stream).json();
-    } catch (error) { console.warn("原生 gzip 解压失败，回退 pako", error); }
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return JSON.parse(new TextDecoder("utf-8").decode(bytes));
-  await ensurePako();
-  return JSON.parse(window.pako.inflate(bytes, { to: "string" }));
-}
 
 function readControls() {
   state.query = els.searchInput.value;
@@ -149,6 +124,13 @@ function filterRows() {
   state.page = Math.min(state.page, pages);
 }
 
+function quoteTime(value) {
+  const at = Date.parse(value || "");
+  if (!Number.isFinite(at)) return "核价时间待确认";
+  const age = Date.now() - at;
+  const label = age < 0 ? "核价时间异常" : age >= 86400000 ? "历史报价" : "24小时内采集";
+  return `${label} · ${new Date(at).toLocaleString("zh-CN", {hour12:false})}`;
+}
 function renderCard(row) {
   const node = els.template.content.firstElementChild.cloneNode(true);
   const imageBox = node.querySelector(".thumb");
@@ -176,8 +158,8 @@ function renderCard(row) {
     <div>Card Rush 分类：${escapeHtml(categoryLabel(row.displayCategory) || "-")}${row.releasedAt ? ` ｜ 发售：${escapeHtml(row.releasedAt)}` : ""}</div>
   `;
   node.querySelector(".prices").innerHTML = `
-    <div class="price ${row.isHot ? "hot-price" : ""}"><span>Card Rush 买取</span><strong>${yen(row.cardrushBuyJpy)}</strong><span>${row.isHot ? "高价求购" : "普通买取"}</span></div>
-    <div class="price hareruya-price"><span>晴屋买取</span><strong>${yen(row.hareruyaBuyJpy)}</strong></div>
+    <div class="price ${row.isHot ? "hot-price" : ""}"><span>Card Rush 买取</span><strong>${yen(row.cardrushBuyJpy)}</strong><span>${row.isHot ? "高价求购" : "普通买取"}</span><span>${quoteTime(row.cardrushCapturedAt)}</span></div>
+    <div class="price hareruya-price"><span>晴屋买取</span><strong>${yen(row.hareruyaBuyJpy)}</strong><span>${quoteTime(row.hareruyaCapturedAt)}</span></div>
   `;
   const links = [];
   if (row.cardrushUrl) links.push(`<a href="${escapeHtml(row.cardrushUrl)}" target="_blank" rel="noreferrer">Card Rush 实时价 ↗</a>`);
@@ -280,11 +262,7 @@ function bindEvents() {
   els.nextButton.addEventListener("click", () => { state.page += 1; render(); });
 }
 
-async function init() {
-  bindEvents();
-  readControls();
-  try {
-    state.payload = await loadGzipJson("./cardrush_hareruya_compare.json.gz");
+function applyPayload() {
     const meta = state.payload.meta || {};
     const items = state.payload.items || [];
     const total = Number(meta.items || items.length);
@@ -298,9 +276,19 @@ async function init() {
     els.metaLine.textContent = `两店并集 ${total.toLocaleString("zh-CN")} 条（晴屋有价 ${hr.toLocaleString("zh-CN")} + Card Rush 有价 ${cr.toLocaleString("zh-CN")}，交集 ${both.toLocaleString("zh-CN")}）｜ 晴屋全量 ${hrTotal.toLocaleString("zh-CN")} 条，其中 ${hr.toLocaleString("zh-CN")} 条可唯一解析到具体印次`;
     populateControls();
     render();
+}
+async function init() {
+  bindEvents();
+  readControls();
+  const url = "./cardrush_hareruya_compare.json.gz";
+  const valid = data => Boolean(data?.meta && Array.isArray(data.items));
+  const cached = await JapanCache.read(url);
+  if (valid(cached)) { state.payload = cached; applyPayload(); }
+  try {
+    state.payload = await JapanCache.load(url, valid);
+    applyPayload();
   } catch (error) {
-    els.metaLine.textContent = `对比数据加载失败：${error.message}`;
+    els.metaLine.textContent += ` ｜ 更新失败${state.payload ? "，显示上次保存的报价" : ""}：${error.message}`;
   }
 }
-
 init();
