@@ -757,16 +757,12 @@ def pack_row(row: dict, fields: list[str]) -> list:
 
 
 def recent_codes(cards: list[dict]) -> set[str]:
-    recent_sets = sorted(
-        {
-            (row.get("scryfallSet") or "", row.get("releasedAt") or "")
-            for row in cards
-            if row.get("scryfallSet") and row.get("releasedAt")
-        },
-        key=lambda item: item[1],
-        reverse=True,
-    )[:RECENT_SET_LIMIT]
-    return {code for code, _ in recent_sets}
+    latest = {}
+    for row in cards:
+        code, released = row.get('scryfallSet'), row.get('releasedAt')
+        if code and released:
+            latest[code] = max(released, latest.get(code, ''))
+    return set(sorted(latest, key=lambda code: (latest[code], code), reverse=True)[:RECENT_SET_LIMIT])
 
 
 def build_sets(cards: list[dict]) -> list[dict]:

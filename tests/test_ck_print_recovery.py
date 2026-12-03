@@ -18,6 +18,13 @@ CARD = {'id': 'recovered', 'name': 'Chrome Mox', 'lang': 'en', 'set': 'slz',
 
 
 class PrintRecoveryTests(unittest.TestCase):
+    def test_recent_sets_are_distinct_and_deterministic_at_date_ties(self):
+        rows = [{'scryfallSet': f's{i:02}', 'releasedAt': '2026-12-01'} for i in range(40)]
+        rows += [{'scryfallSet': 's39', 'releasedAt': f'2026-11-{i:02}'} for i in range(1, 29)]
+        expected = {f's{i:02}' for i in range(10, 40)}
+        self.assertEqual(update.recent_codes(rows), expected)
+        self.assertEqual(update.recent_codes(list(reversed(rows))), expected)
+
     def resolve(self, records, row=None, anchor=None):
         row = copy.deepcopy(ROW if row is None else row)
         payload = {'meta': {'generatedAt': 'original'}, 'cards': [copy.deepcopy(anchor or ANCHOR), row]}
