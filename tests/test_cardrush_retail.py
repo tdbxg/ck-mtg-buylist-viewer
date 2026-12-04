@@ -26,6 +26,13 @@ def listing(ids, total=None, page=1, changes=None):
     return ('<div class="category_item_count">' + f'{total:,} 件</div><select name="num"><option value="100" selected>100</option></select><input type="hidden" name="available" value="1"><input type="checkbox" name="available" checked value="1">' + products + next_link).encode()
 
 
+def unpriced_item(pid):
+    # Official page 131: complete card tile and explicit stock, no price/cart.
+    title = f'(FOIL)({pid:04d})稲妻/Lightning Bolt《英語》【TST】'
+    return (f'<div class="item_data" data-product-id="{pid}"><a class="item_data_link" href="https://www.cardrush-mtg.jp/product/{pid}">'
+            f'<span class="goods_name">{title}</span><div class="item_info"><p class="stock">在庫数 1枚</p></div></a></div>').encode()
+
+
 def snapshot(folder):
     import json
     return json.loads(gzip.decompress((Path(folder) / 'cardrush-retail.json.gz').read_bytes()))
@@ -98,6 +105,41 @@ class CardRushRetailTests(unittest.TestCase):
         self.assertEqual({r['reason'] for r in result['exclusions']}, {'notSingleCard', 'priceRangeRequiresSkuSelection', 'restrictedIntroductoryOffer'})
         self.assertEqual(len(result['sourceIds']), 3)
 
+    def test_complete_unpriced_tile_is_accounted_without_a_quote(self):
+        raw = listing([1, 2]).replace(item(1).encode(), unpriced_item(1))
+        parsed = self.parse(raw)
+        self.assertEqual([r['sourceProductId'] for r in parsed['items']], ['2'])
+        self.assertEqual(parsed['sourceIds'], ['1', '2'])
+        excluded = parsed['exclusions'][0]
+        self.assertEqual(excluded['reason'], 'unpricedPublicListing')
+        self.assertEqual((excluded['sourcePage'], excluded['sourceSha256'], excluded['capturedAt']), (1, cr.digest(raw), AT))
+        self.assertEqual(excluded['stockEvidence'], '在庫数 1枚')
+        self.assertNotIn('saleJpy', excluded)
+
+    def test_missing_price_is_not_a_generic_skip_for_broken_or_new_markup(self):
+        valid = unpriced_item(1)
+        variants = [
+            valid.replace(b'item_info', b'unknown_info'),
+            valid.replace(b'goods_name', b'unknown_name'),
+            valid.replace('在庫数 1枚'.encode(), b'unknown'),
+            valid.replace(b'</a>', b'<div class="price"></div></a>'),
+            valid.replace(b'</a>', '<div class="new_price">1,000円(税込)</div></a>'.encode()),
+            valid.replace(b'</a>', b'</a><div class="add_cart"><form><input type="submit"></form></div>'),
+        ]
+        for variant in variants:
+            with self.assertRaises(ValueError): self.parse(listing([1]).replace(item(1).encode(), variant))
+
+    def test_unpriced_refresh_keeps_old_price_date_but_invalidates_stock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cr.collect(temp, fetcher=lambda url: POLICY if url == cr.CONDITION_URL else listing([1]), sleeper=lambda _: None)
+            before = snapshot(temp)['items'][0]
+            raw = listing([1]).replace(item(1).encode(), unpriced_item(1))
+            result = cr.collect(temp, refresh_hours=0, fetcher=lambda _: raw, sleeper=lambda _: None)
+            after = snapshot(temp)['items'][0]
+            self.assertEqual((after['saleJpy'], after['capturedAt'], after['sourceSha256']), (before['saleJpy'], before['capturedAt'], before['sourceSha256']))
+            self.assertEqual(after['stockStatus'], 'unknown'); self.assertIsNone(after['quantity']); self.assertTrue(after['failed'])
+            self.assertEqual(result['excludedProducts'], {'unpricedPublicListing': 1})
+
     def test_broken_or_duplicate_page_never_silently_drops_rows(self):
         for raw in [listing([1, 1]), listing([1]).replace(b'selling_price', b'missing_price'), listing([1]).replace(b'1,200', b'N/A'), listing([1], total=100)]:
             with self.assertRaises(ValueError): self.parse(raw)
@@ -133,6 +175,38 @@ class CardRushRetailTests(unittest.TestCase):
             self.assertEqual((before['saleJpy'], before['capturedAt']), (after['saleJpy'], after['capturedAt']))
             self.assertIn('page=2', result['nextUrl'])
             cr.collect(temp, fetcher=lambda _: self.fail('Cooldown must not request again'), sleeper=lambda _: None)
+
+    def test_parser_failure_and_legacy_flag_resume_same_next_page(self):
+        for legacy in [False, True]:
+            with tempfile.TemporaryDirectory() as temp:
+                cr.collect(temp, max_pages=1, fetcher=lambda url: POLICY if url == cr.CONDITION_URL else listing(range(1, 101), total=101), sleeper=lambda _: None)
+                db = cr.database(Path(temp) / 'cardrush-retail.sqlite3'); before = cr.read_state(db, 'scan'); db.close()
+                failed = cr.collect(temp, fetcher=lambda _: b'<html>maintenance</html>', sleeper=lambda _: None)
+                db = cr.database(Path(temp) / 'cardrush-retail.sqlite3'); saved = cr.read_state(db, 'scan')
+                self.assertFalse(saved.get('restartRequired')); self.assertEqual(saved['runId'], before['runId'])
+                if legacy:
+                    saved['restartRequired'] = True
+                    with db: cr.put_state(db, 'scan', saved)
+                db.close(); calls = []
+                def repaired(url): calls.append(url); return listing([101], total=101, page=2)
+                result = cr.collect(temp, fetcher=repaired, sleeper=lambda _: None)
+                self.assertEqual(calls, [cr.START + '&page=2']); self.assertEqual(result['rows'], 101)
+                db = cr.database(Path(temp) / 'cardrush-retail.sqlite3'); after = cr.read_state(db, 'scan'); db.close()
+                self.assertEqual(after['runId'], before['runId']); self.assertEqual(after['pages'], 2)
+                self.assertFalse(after.get('restartRequired'))
+                self.assertEqual(bool(after.get('legacyParserRestartRecoveredAt')), legacy)
+
+    def test_inconsistent_legacy_checkpoint_is_not_reset_or_requested(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cr.collect(temp, max_pages=1, fetcher=lambda url: POLICY if url == cr.CONDITION_URL else listing(range(1, 101), total=101), sleeper=lambda _: None)
+            db = cr.database(Path(temp) / 'cardrush-retail.sqlite3'); scan = cr.read_state(db, 'scan'); scan.update(restartRequired=True, nextUrl=cr.START + '&page=3')
+            with db: cr.put_state(db, 'scan', scan)
+            db.close()
+            result = cr.collect(temp, fetcher=lambda _: self.fail('Inconsistent cursor must not request'), sleeper=lambda _: None)
+            self.assertEqual(result['status'], 'retained'); self.assertEqual(result['rows'], 100)
+            self.assertIn('inconsistent', result['error'])
+            db = cr.database(Path(temp) / 'cardrush-retail.sqlite3'); after = cr.read_state(db, 'scan'); db.close()
+            self.assertEqual(after, scan)
 
     def test_completed_refresh_marks_disappeared_stock_unknown_not_zero(self):
         with tempfile.TemporaryDirectory() as temp:

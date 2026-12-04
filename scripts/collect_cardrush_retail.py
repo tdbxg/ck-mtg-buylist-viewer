@@ -92,6 +92,29 @@ def node_with(node, class_name):
     return next(node.find_all(lambda n: n.has_class(class_name)), None)
 
 
+def public_unpriced_tile(link, containers, pid, stock_text):
+    """Recognize a complete, non-purchasable tile with no published price.
+
+    A missing/renamed price element alone is not sufficient: the official
+    product wrapper, item_info, stock and absence of price/cart controls must
+    all agree. Unknown price markup still stops the page for review.
+    """
+    wrappers = containers.get(pid, [])
+    if len(wrappers) != 1: return False
+    wrapper = wrappers[0]
+    if not any(n is link for n in wrapper.find_all(lambda n: n.tag == 'a')): return False
+    info = node_with(link, 'item_info')
+    if info is None or not (re.fullmatch(r'在庫数\s*[\d,]+枚', stock_text)
+            or stock_text in {'在庫なし', '売り切れ', 'SOLD OUT', '在庫あり', '在庫有り'}):
+        return False
+    if node_with(wrapper, 'price') or node_with(wrapper, 'selling_price') or node_with(wrapper, 'add_cart'):
+        return False
+    if any(wrapper.find_all(lambda n: n.tag in {'form', 'button', 'input'})):
+        return False
+    if re.search(r'[円¥￥]|\bJPY\b', info.text(), re.I): return False
+    return not re.search(r'[\d,]+\s*(?:円|JPY)|[¥￥]\s*[\d,]+', wrapper.text(), re.I)
+
+
 def parse_condition_policy(raw):
     text = unicodedata.normalize('NFKC', Document(raw.decode('utf-8')).root.text())
     if not re.search(r'特に表記が無い場合\s*ニアミント\(NM\).{0,15}ニアミントマイナス\(NM-\)', text):
@@ -159,6 +182,9 @@ def parse_listing(raw, url, captured_at, policy):
     available = next(root.find_all(lambda n: n.tag == 'input' and n.attrs.get('name') == 'available' and n.attrs.get('type') == 'checkbox'), None)
     if available is None or ('checked' in available.attrs) != scope_stock: raise ValueError('Source inventory filter does not match requested scope')
     links = list(root.find_all(lambda n: n.tag == 'a' and n.has_class('item_data_link')))
+    containers = {}
+    for container in root.find_all(lambda n: n.has_class('item_data') and n.attrs.get('data-product-id')):
+        containers.setdefault(container.attrs['data-product-id'], []).append(container)
     expected_count = max(0, min(100, total - (page - 1) * 100))
     if len(links) != expected_count: raise ValueError(f'Unaccounted public rows: expected {expected_count}, found {len(links)}')
     if not links and total: raise ValueError('Empty page while public directory advertises products')
@@ -178,15 +204,23 @@ def parse_listing(raw, url, captured_at, policy):
         if not product: raise ValueError('Public SKU URL missing numeric product identity')
         pid = product[1]; ids.append(pid)
         name = node_with(link, 'goods_name'); price = node_with(link, 'selling_price'); stock = node_with(link, 'stock')
-        if name is None or price is None: raise ValueError(f'Public SKU {pid} missing name or sale price')
-        title = name.text(); price_text = price.text(); stock_text = stock.text() if stock else ''
+        if name is None or not name.text(): raise ValueError(f'Public SKU {pid} missing name')
+        title = name.text(); price_text = price.text() if price else ''; stock_text = stock.text() if stock else ''
         reason = None
         if re.search(r'当店初利用|初めての方|お一人様.*限定', title): reason = 'restrictedIntroductoryOffer'
         elif re.search(r'【(?:未開封BOX|サプライ|未開封パック|パック|福袋)】', title): reason = 'notSingleCard'
         elif re.search(r'[～〜~]', price_text): reason = 'priceRangeRequiresSkuSelection'
+        elif price is None and public_unpriced_tile(link, containers, pid, stock_text): reason = 'unpricedPublicListing'
+        if price is None and reason is None: raise ValueError(f'Public SKU {pid} missing unrecognized sale price structure')
         match = re.fullmatch(r'\s*([\d,]+)円\s*\(税込\)\s*', unicodedata.normalize('NFKC', price_text))
         if not reason and not match: raise ValueError(f'Unrecognized retail price for SKU {pid}: {price_text}')
-        if reason: exclusions.append({'sourceProductId': pid, 'reason': reason, 'rawName': title}); continue
+        if reason:
+            exclusion = {'sourceProductId': pid, 'reason': reason, 'rawName': title}
+            if reason == 'unpricedPublicListing':
+                exclusion.update(sourceUrl=product_url, sourceListUrl=url, sourcePage=page,
+                    sourceSha256=sha, capturedAt=captured_at, stockEvidence=stock_text,
+                    priceEvidence='Complete official item_info and stock; no price region, currency text or cart controls. No sale price inferred.')
+            exclusions.append(exclusion); continue
         value = int(match[1].replace(',', ''))
         if value <= 0: exclusions.append({'sourceProductId': pid, 'reason': 'nonPositivePrice', 'rawName': title}); continue
         quantity = None; stock_status = 'unknown'
@@ -240,6 +274,34 @@ def upgrade_saved_identities(db):
         put_state(db, 'parserRevision', PARSER_REVISION)
 
 
+def recover_legacy_parser_checkpoint(db, scan):
+    """Old parser failures requested a restart despite committing no bad page.
+
+    Resume only if the saved pages are contiguous and the cursor is exactly
+    their successor. A malformed checkpoint is retained for manual review.
+    """
+    if not scan.get('restartRequired') or scan.get('traversalComplete'): return
+    cursor = scan.get('nextUrl')
+    if not isinstance(cursor, str): raise ValueError('Legacy checkpoint has no resumable cursor')
+    official_url(cursor, listing=True)
+    records = db.execute('SELECT page,url FROM pages ORDER BY page').fetchall()
+    count = scan.get('pages')
+    query = parse_qs(urlsplit(cursor).query)
+    if (not isinstance(count, int) or isinstance(count, bool) or count < 0
+            or [r[0] for r in records] != list(range(1, count + 1))
+            or int(query.get('page', ['1'])[0]) != count + 1
+            or ('available' in query) != (scan.get('scope') == 'inStockPublicDirectory')):
+        raise ValueError('Legacy checkpoint cursor/pages are inconsistent; refusing to discard saved progress')
+    for page, url in records:
+        official_url(url, listing=True)
+        saved = parse_qs(urlsplit(url).query)
+        if int(saved.get('page', ['1'])[0]) != page or ('available' in saved) != ('available' in query):
+            raise ValueError('Legacy checkpoint page scope differs; refusing to discard saved progress')
+    scan.pop('restartRequired', None)
+    scan['legacyParserRestartRecoveredAt'] = utcnow()
+    with db: put_state(db, 'scan', scan)
+
+
 def write_snapshot(db, output, status, error=None):
     scan = read_state(db, 'scan', {})
     rows = [json.loads(p[0]) for p in db.execute('SELECT payload FROM products ORDER BY id')]
@@ -281,7 +343,8 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
             if scan and scan.get('scope') != scope: raise ValueError('Existing checkpoint belongs to a different directory scope; use a separate output directory')
             if scan.get('traversalComplete') and stamp(utcnow()) - stamp(scan['completedAt']) < timedelta(hours=refresh_hours):
                 return write_snapshot(db, output, 'ok' if scan.get('complete') else 'partial')
-            if not scan or scan.get('traversalComplete') or scan.get('restartRequired'):
+            recover_legacy_parser_checkpoint(db, scan)
+            if not scan or scan.get('traversalComplete'):
                 scan = {'runId': uuid.uuid4().hex, 'scope': scope, 'startedAt': utcnow(), 'nextUrl': start_url,
                         'pages': 0, 'duplicates': 0, 'exclusions': {}, 'complete': False, 'traversalComplete': False}
                 with db:
@@ -335,9 +398,12 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
             scan = read_state(db, 'scan', {})
             if isinstance(error, HTTPError) and error.code in BLOCKED:
                 scan['blockedUntil'] = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(timespec='seconds')
-            elif isinstance(error, ValueError): scan['restartRequired'] = True
+            # Parsing is performed before a page transaction. Its failure must
+            # retain the same cursor, not erase previously validated pages.
             with db: put_state(db, 'scan', scan)
-            return write_snapshot(db, output, 'retained' if db.execute('SELECT COUNT(*) FROM products').fetchone()[0] else 'error', type(error).__name__ + ': ' + str(error))
+            message = type(error).__name__ + ': ' + str(error)
+            if isinstance(error, HTTPError): error.close()
+            return write_snapshot(db, output, 'retained' if db.execute('SELECT COUNT(*) FROM products').fetchone()[0] else 'error', message)
         finally: db.close()
 
 
