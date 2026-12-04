@@ -288,7 +288,7 @@
         populateStores(); renderSources(); updateStatus();
         await loadSelection();
       }
-      $('fxNote').textContent = opportunities ? `汇率时间 ${time(payload.meta.fxSourceAt)}。仅比较同版本、同语言、同闪别的 NM 单卡。未填写的运费、税费等尚未扣除；最终库存与回收条件以店铺核验为准。` : '数量按原店报价统计，不等于独立卡牌数量。采集时间、版本核对与回收限额分别保留；刷新不会把历史报价变成新报价。';
+      $('fxNote').textContent = opportunities ? `汇率时间 ${time(payload.meta.fxSourceAt)}。仅比较同版本、同语言、同闪别的单卡；回收按 NM，NM～NM- 买入品相须验品。未填写的运费、税费等尚未扣除；最终库存与回收条件以店铺核验为准。` : '数量按原店报价统计，不等于独立卡牌数量。采集时间、版本核对与回收限额分别保留；刷新不会把历史报价变成新报价。';
     } catch (error) {
       if (epoch !== loadEpoch) return;
       $('status').textContent = '目录加载失败，请稍后点“刷新报价”重试。'; $('status').classList.add('error'); console.error(error);
