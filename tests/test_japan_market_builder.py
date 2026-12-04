@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import tracemalloc
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -15,6 +16,34 @@ from collect_japan_shops import parse_bigmagic, resolve
 
 
 class LosslessBuilderTests(unittest.TestCase):
+    def test_large_public_export_has_bounded_serialization_memory(self):
+        # Repeated real-shaped quotes make output much larger than the input
+        # object graph. Serializing the whole document used to exceed the
+        # publisher's memory limit after BIGWEB passed 80,000 listings.
+        row = {'name': '日本語のカード名' * 128, 'quotes': [{'priceJpy': 1200, 'foil': False}]}
+        value = {'items': [row] * 6000}
+        with tempfile.TemporaryDirectory() as tmp:
+            tracemalloc.start()
+            try:
+                write('large.json.gz', value, tmp)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 8 * 1024 * 1024)
+            with gzip.open(Path(tmp) / 'large.json.gz', 'rt', encoding='utf-8') as stream:
+                restored = json.load(stream)
+            self.assertEqual(restored, value)
+
+    def test_export_is_deterministic_and_preserves_previous_file_on_invalid_price(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            value = {'items': [{'name': '晴屋 / BIGWEB', 'price': 123.5}]}
+            for name in ('one.json.gz', 'two.json.gz'): write(name, value, tmp)
+            previous = (Path(tmp) / 'one.json.gz').read_bytes()
+            self.assertEqual(previous, (Path(tmp) / 'two.json.gz').read_bytes())
+            with self.assertRaises(ValueError):
+                write('one.json.gz', {'items': [value, {'price': float('nan')}]}, tmp)
+            self.assertEqual(previous, (Path(tmp) / 'one.json.gz').read_bytes())
+
     def test_partial_bigweb_rows_are_visible_without_claiming_complete(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

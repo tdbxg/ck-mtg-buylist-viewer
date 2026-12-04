@@ -33,16 +33,34 @@ def read(name, root=None, default=None):
     return json.loads(gzip.decompress(raw) if path.suffix == '.gz' else raw)
 
 
-def encoded(value, compressed=False):
-    raw = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
-    return gzip.compress(raw, compresslevel=6, mtime=0) if compressed else raw
-
-
 def write(name, value, root=None):
+    """Atomically export without allocating a second full JSON document.
+
+    The combined market can exceed a gigabyte before compression. Keep the
+    UTF-8 buffer bounded while preserving strict JSON and deterministic gzip.
+    """
     path = Path(root or ROOT) / name
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + '.tmp')
-    temp.write_bytes(encoded(value, path.suffix == '.gz')); temp.replace(path)
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    def emit(stream):
+        buffer = bytearray()
+        for chunk in encoder.iterencode(value):
+            buffer.extend(chunk.encode('utf-8'))
+            if len(buffer) >= 1024 * 1024:
+                stream.write(buffer); buffer.clear()
+        if buffer: stream.write(buffer)
+    try:
+        with temp.open('wb') as stream:
+            if path.suffix == '.gz':
+                with gzip.GzipFile(filename='', mode='wb', fileobj=stream, compresslevel=6, mtime=0) as zipped:
+                    emit(zipped)
+            else:
+                emit(stream)
+        temp.replace(path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def fresh(value, at, hours=24):
@@ -575,13 +593,17 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         for product_type in ('card', 'sealed'):
             selected = [{**card, 'quotes': [q for q in card['quotes'] if q['store'] == source['id'] and q['productType'] == product_type]} for card in rows if card['productType'] == product_type and any(q['store'] == source['id'] for q in card['quotes'])]
             if not selected: continue
-            raw = encoded({'items': selected}, True); digest = hashlib.sha256(raw).hexdigest()
+            pending = output_dir / 'japan-data' / 'pending.json.gz'
+            write(pending.name, {'items': selected}, pending.parent)
+            digestor = hashlib.sha256()
+            with pending.open('rb') as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b''): digestor.update(chunk)
+            digest = digestor.hexdigest(); size = pending.stat().st_size
             name = f"japan-data/{source['id']}-{product_type}-{digest[:16]}.json.gz"
             path = output_dir / name; path.parent.mkdir(parents=True, exist_ok=True)
-            if not path.exists():
-                temp = path.with_suffix('.tmp'); temp.write_bytes(raw); temp.replace(path)
+            pending.replace(path)
             shards.append({'store': source['id'], 'productType': product_type, 'url': name, 'sha256': digest,
-                           'bytes': len(raw), 'rows': len(selected), 'quotes': sum(len(x['quotes']) for x in selected)})
+                           'bytes': size, 'rows': len(selected), 'quotes': sum(len(x['quotes']) for x in selected)})
     manifest = {'schemaVersion': 2, 'meta': meta, 'stores': sources, 'shards': shards}
     write('japan-market.json.gz', {'meta': meta, 'stores': sources, 'items': rows}, output_dir)
     write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities}, output_dir)
