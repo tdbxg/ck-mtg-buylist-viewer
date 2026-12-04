@@ -1,11 +1,11 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-03T20:07:33+00:00",
-    "lastNewPostAt": "2026-12-03T14:40:29+00:00",
-    "lastSuccessfulAt": "2026-12-03T20:07:33+00:00",
+    "lastCheckedAt": "2026-12-04T10:25:41+00:00",
+    "lastNewPostAt": "2026-12-04T10:25:41+00:00",
+    "lastSuccessfulAt": "2026-12-04T10:25:41+00:00",
     "status": "ok",
-    "newItems": 0,
-    "items": 125,
+    "newItems": 1,
+    "items": 126,
     "accounts": 1,
     "latestPublishedAt": "2026-12-03T12:00:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-03T20:07:33+00:00",
+        "checkedAt": "2026-12-04T10:25:41+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -65,6 +65,21 @@
       "text": "【買取情報】\n🏝️デュアルランド 買取中🏝️\n\n💧💀《Underground Sea》170,000円買取\n💧🔥《Volcanic Island》140,000円買取\n💧🌞《Tundra》90,000円買取\n💧🌳《Tropical Island》75,000円買取\n\n専門スタッフが1枚1枚丁寧に査定します🔍\n全店舗＆ネット買取でも同額で買取中です！🙋 https://t.co/BIXjMn5A8W",
       "images": [
         "https://pbs.twimg.com/media/HYlvSX_akAA2Lz4.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2128368642454663658",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2128368642454663658",
+      "publishedAt": "2026-12-03T06:00:02+00:00",
+      "collectedAt": "2026-12-04T10:25:41+00:00",
+      "text": "【買取情報】\n✨モダン買取中!!✨\n\n《否定の力》 6,000円買取\n《真実の解体者、コジレック》 5,000円買取\n《オークの弓使い》 5,000円買取\n《ウルザの物語》 4,500円買取\n\nスリーブのまま持込OK🙌\n全店同額買取‼️査定中は無料プレイスペースへ✨ https://t.co/J9NckwM21G",
+      "images": [
+        "https://pbs.twimg.com/media/HYlu-8ga8AA15Uv.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
