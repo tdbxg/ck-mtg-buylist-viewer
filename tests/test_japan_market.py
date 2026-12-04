@@ -52,6 +52,16 @@ class JapanMarketTests(unittest.TestCase):
             self.assertIsNone(opportunity(card, sale, {**buy, **changed}, at, True))
         self.assertIsNone(opportunity(card, {**sale, 'condition': 'EX'}, buy, at, True))
 
+    def test_old_pdf_downloaded_today_is_not_a_recent_quote(self):
+        at = '2026-12-04T00:00:00+00:00'; card = {'key': 'test', 'productType': 'card'}
+        sale = {'store': 'ck', 'productType': 'card', 'verified': True, 'priceJpy': 100, 'language': 'EN', 'finish': 'nonfoil', 'scryfallId': 'one', 'condition': 'NM', 'capturedAt': at, 'quantity': 1}
+        buy = {**sale, 'store': 'dorasuta_otaroad_mtg', 'priceJpy': 200, 'quantity': None,
+               'sourceDocumentDate': '2026-11-13'}
+        result = opportunity(card, sale, buy, at, True)
+        self.assertEqual(result['status'], 'review')
+        self.assertIn('回收价需重新核价', result['reasons'])
+        self.assertEqual(opportunity(card, sale, {**buy, 'sourceDocumentDate': '2026-12-04'}, at, True)['status'], 'recentInStock')
+
     def test_stale_or_out_of_stock_is_review_only(self):
         at = '2026-12-04T00:00:00+00:00'; card = {'key': 'test', 'productType': 'card'}
         sale = {'store': 'ck', 'productType': 'card', 'verified': True, 'priceJpy': 100, 'language': 'EN', 'finish': 'nonfoil', 'scryfallId': 'one', 'condition': 'NM', 'capturedAt': '2026-12-03T00:00:00+00:00', 'quantity': 0}

@@ -46,8 +46,9 @@
     return values.size === 1 ? [...values][0] : values.size > 1 ? 'mixed' : row.condition;
   };
   const stock = n => n == null ? '库存待确认' : n > 0 ? `有货 ${fmt(n)} 张` : '当前缺货';
-  const quota = (row, q) => q.quantity == null ? '回收限额未提供' : Number(q.quantity) === 0 ? '当前暂停回收' : `回收上限 ${fmt(q.quantity)} ${unitName(row, q)}`;
-  const matchReason = status => ({finishUnspecified: '闪别未明确', variantUnverified: '特殊版本待核对', specialFinish: '特殊工艺待核对', ambiguousPrint: '存在多个可能版本', conflictingQuotes: '同版本报价存在冲突', nameUnmatched: '牌名待核对', setUnknown: '系列待核对', sourceEditionUnverified: '重印版本待核对'}[status] || '版本待核对');
+  const quota = (row, q) => q.quantity == null ? (q.perCustomerLimit ? `每人每款限 ${fmt(q.perCustomerLimit)} 张 · 总需求未提供` : '回收限额未提供') : Number(q.quantity) === 0 ? '当前暂停回收' : `回收上限 ${fmt(q.quantity)} ${unitName(row, q)}`;
+  const matchReason = status => ({finishUnspecified: '闪别未明确', variantUnverified: '特殊版本待核对', specialFinish: '特殊工艺待核对', ambiguousPrint: '存在多个可能版本', conflictingQuotes: '同版本报价存在冲突', nameUnmatched: '牌名待核对', setUnknown: '系列待核对', sourceEditionUnverified: '重印版本待核对', sourceConflict: '原表信息冲突待核对'}[status] || '版本待核对');
+  const documentNote = q => q.sourceFile ? `<small>${esc(q.sourceDocumentDate ? `原表 ${q.sourceDocumentDate}` : '原表日期未明确')}${q.sourcePage ? ` · 第 ${esc(q.sourcePage)} 页` : ''}</small>` : '';
   async function readSaved(url, validate) {
     try { return {data: await JapanCache.load(url, validate), fromSaved: false}; }
     catch (error) {
@@ -73,24 +74,26 @@
     const quotes = [...row.quotes].sort((a, b) => b.priceJpy - a.priceJpy);
     const best = Math.max(...quotes.filter(q => q.quantity == null || q.quantity > 0).map(q => q.priceJpy));
     const sealed = MarketCore.productType(row) === 'sealed';
-    return `<article class="quote-card">${identity(row)}<ul class="quote-list">${quotes.map(q => `<li><div><span class="shop-name">${esc(shopName(q.store))}</span><small>${MarketCore.fresh(q.capturedAt, 24) ? '近期采集' : '历史报价'} · ${time(q.capturedAt)}</small><small>${esc(quota(row, q))}</small>${!sealed && !q.verified ? `<span class="tag warn">${esc(matchReason(q.matchStatus))}</span>` : ''}${sealed ? '<span class="tag">原店密封产品报价</span>' : `<div class="tags"><span class="tag">${esc(quoteConditionName(q))}</span><span class="tag">${esc(finishName(q))}</span></div>`}</div><div><div class="price ${q.priceJpy === best ? 'best' : ''}">${yen(q.priceJpy)}${sealed ? `<small>／${esc(unitName(row, q))}</small>` : ''}</div><a href="${link(q.url)}" target="_blank" rel="noreferrer">查看原店报价 ↗</a></div></li>`).join('')}</ul><div class="card-footer"><small class="note">${sealed ? '保留原店规格 · 不拆盒换算' : quotes.some(q => !q.verified) ? '原始报价保留 · 待核对项不算差价' : quotes.length > 1 ? '同版本 · 同语言；品相见各店报价' : '公开回收参考价'}</small>${watchButton(row.key)}</div></article>`;
+    return `<article class="quote-card">${identity(row)}<ul class="quote-list">${quotes.map(q => `<li><div><span class="shop-name">${esc(shopName(q.store))}</span><small>${MarketCore.quoteFresh(q, 24) ? '近期报价' : '需重新核价'} · ${time(q.capturedAt)}</small>${documentNote(q)}<small>${esc(quota(row, q))}</small>${!sealed && !q.verified ? `<span class="tag warn">${esc(matchReason(q.matchStatus))}</span>` : ''}${sealed ? '<span class="tag">原店密封产品报价</span>' : `<div class="tags"><span class="tag">${esc(quoteConditionName(q))}</span><span class="tag">${esc(finishName(q))}</span></div>`}</div><div><div class="price ${q.priceJpy === best ? 'best' : ''}">${yen(q.priceJpy)}${sealed ? `<small>／${esc(unitName(row, q))}</small>` : ''}</div><a href="${link(q.url)}" target="_blank" rel="noreferrer">查看原店报价 ↗</a></div></li>`).join('')}</ul><div class="card-footer"><small class="note">${sealed ? '保留原店规格 · 不拆盒换算' : quotes.some(q => !q.verified) ? '原始报价保留 · 待核对项不算差价' : quotes.length > 1 ? '同版本 · 同语言；品相见各店报价' : '公开回收参考价'}</small>${watchButton(row.key)}</div></article>`;
   }
   function routeCard(row) {
     const c = row.calculation;
     const original = q => q.currency === 'USD' ? `$${fmt(q.originalPrice, 2)} ≈ ${yen(q.priceJpy)}` : yen(q.priceJpy);
-    return `<article class="route">${identity(row)}<div class="step"><span class="step-label">买入 · NM 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small>${stock(row.sale.quantity)} · ${time(row.sale.capturedAt)}</small><a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))} · ${time(row.buy.capturedAt)}</small><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.recent ? 'good' : ''}">${c.recent ? '有货 · 近期报价' : esc(c.reasons.join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
+    return `<article class="route">${identity(row)}<div class="step"><span class="step-label">买入 · NM 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small>${stock(row.sale.quantity)} · ${time(row.sale.capturedAt)}</small><a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))} · ${time(row.buy.capturedAt)}</small>${documentNote(row.buy)}<a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.recent ? 'good' : ''}">${c.recent ? '有货 · 近期报价' : esc(c.reasons.join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
   }
   function sourceInterrupted(source) {
     const p = source.progress || {};
     return Boolean(source.error || source.status === 'retained' || p.error || ['rejected', 'error', 'paused', 'retained'].includes(p.snapshotState) || ['rejected', 'error', 'paused', 'retained'].includes(p.status));
   }
   function coverageName(source) {
+    if (source.currentSourceStatus === 'reviewRequired') return '报价表已更新 · 等待核验';
     if (source.coverageStatus === 'blocked' || source.status === 'blocked') return '来源拒绝访问 · 尚未接入';
     if (source.progress?.retainedPreviousPartial) return sourceInterrupted(source) ? '保留上轮 · 刷新待恢复' : '保留上轮 · 正在刷新';
     if (source.catalogCoverage) return sourceInterrupted(source) ? '部分已发布 · 更新待恢复' : source.catalogCoverage.scanFinished ? '分页已扫描 · 完整性未确认' : '部分已发布 · 继续采集';
     if (sourceInterrupted(source)) return source.completedAt || source.progress?.lastSuccess?.completedAt ? '采集待恢复 · 上次完整快照保留' : '采集待恢复';
     const value = source.coverageStatus || source.status;
     if (value === 'officialEmpty') return '官方暂未刊登报价';
+    if (value === 'publicPdfFiles') return source.skippedCells ? `公开报价表 · ${fmt(source.skippedCells)} 格待核` : '已读取公开报价表';
     if (value === 'blocked') return '来源拒绝访问 · 尚未接入';
     if (['publicCatalogComplete', 'officialPublicLists'].includes(value)) return '已读取全部公开分类';
     if (['collecting', 'in_progress', 'pending'].includes(value)) return '全目录采集中';
@@ -107,7 +110,8 @@
     const coverage = source.catalogCoverage;
     if (coverage) {
       const observed = Number(coverage.observedItems || 0), reported = Number(coverage.reportedItems || 0);
-      return `全目录已读取 ${fmt(observed)} 项${reported ? ` · 来源报告 ${fmt(reported)} 项` : ''}（含密封）`;
+      const gap = coverage.scanFinished && Number(coverage.missingItems) > 0 ? ` · 与源站计数相差 ${fmt(coverage.missingItems)} 项` : '';
+      return `全目录已读取 ${fmt(observed)} 项${reported ? ` · 来源报告 ${fmt(reported)} 项` : ''}（含密封）${gap}`;
     }
     if (!p) return '';
     const scope = p.categories || p.partitions;
@@ -194,7 +198,7 @@
     } else {
       const condition = $('condition').value, lang = $('language').value;
       rows = rows.filter(r => MarketCore.productType(r) === category && matchesLanguage(r, lang));
-      rows = rows.map(r => ({...r, quotes: r.quotes.filter(q => (!buyer || q.store === buyer) && (category === 'sealed' || ((!finish || MarketCore.finishOf(q) === finish) && (!condition || (q.condition || 'unknown') === condition))) && (category === 'sealed' || !$('verified').checked || q.verified) && (!$('recent').checked || MarketCore.fresh(q.capturedAt, 24)))})).filter(r => r.quotes.length);
+      rows = rows.map(r => ({...r, quotes: r.quotes.filter(q => (!buyer || q.store === buyer) && (category === 'sealed' || ((!finish || MarketCore.finishOf(q) === finish) && (!condition || (q.condition || 'unknown') === condition))) && (category === 'sealed' || !$('verified').checked || q.verified) && (!$('recent').checked || MarketCore.quoteFresh(q, 24)))})).filter(r => r.quotes.length);
       if (category === 'card' && $('multiple').checked) rows = rows.filter(r => new Set(r.quotes.map(q => q.store)).size > 1);
       const max = r => Math.max(...r.quotes.map(q => q.priceJpy));
       rows.sort((a, b) => sort === 'name' ? String(a.name || a.nameJa).localeCompare(String(b.name || b.nameJa)) : sort === 'buyAsc' ? max(a) - max(b) : max(b) - max(a));

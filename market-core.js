@@ -7,6 +7,10 @@
   function finishOf(row) {
     return row.finish || (row.foil == null ? 'unknown' : row.foil ? 'foil' : 'nonfoil');
   }
+  function quoteFresh(q, hours, now = Date.now()) {
+    return !q.failed && fresh(q.capturedAt, hours, now) && (!q.sourceDocumentDate ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(q.sourceDocumentDate) && fresh(q.sourceDocumentDate + 'T00:00:00+09:00', hours, now)));
+  }
   function productType(row) { return row.productType || 'card'; }
   function eligibleOpportunity(row) {
     const sale = row.sale, buy = row.buy;
@@ -23,7 +27,7 @@
     const net = receive - cost - fees;
     const reasons = [...(row.reasons || [])];
     for (const [title, q] of [['售价', row.sale], ['回收价', row.buy]]) {
-      if (!fresh(q.capturedAt, q.store === 'ck' ? 6 : 24, now) && !reasons.includes(title + '需重新核价')) reasons.push(title + '需重新核价');
+      if (!quoteFresh(q, q.store === 'ck' ? 6 : 24, now) && !reasons.includes(title + '需重新核价')) reasons.push(title + '需重新核价');
     }
     if ((row.sale.store === 'ck' || row.buy.store === 'ck') && !fresh(meta.fxSourceAt, 72, now) && !reasons.includes('汇率需更新')) reasons.push('汇率需更新');
     return {cost, receive, fees, net, percent: net / (cost + fees) * 100, reasons, recent: reasons.length === 0};
@@ -95,7 +99,7 @@
       },
     };
   }
-  const core = {fresh, finishOf, productType, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
+  const core = {fresh, quoteFresh, finishOf, productType, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
   if (typeof module !== 'undefined') module.exports = core;
   if (typeof window !== 'undefined') window.MarketCore = core;
 })();

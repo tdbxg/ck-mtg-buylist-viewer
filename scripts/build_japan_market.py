@@ -71,6 +71,12 @@ def fresh(value, at, hours=24):
     except (TypeError, ValueError, AttributeError): return False
 
 
+def quote_fresh(offer, at, hours=24):
+    document_date = offer.get('sourceDocumentDate')
+    document_fresh = not document_date or (isinstance(document_date, str) and bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', document_date)) and fresh(document_date + 'T00:00:00+09:00', at, hours))
+    return not offer.get('failed') and fresh(offer.get('capturedAt'), at, hours) and document_fresh
+
+
 def key(sid, foil, lang):
     if foil is None: raise ValueError('Unknown finish has no canonical print key')
     return f'{sid}|{int(foil)}|{lang}'
@@ -96,7 +102,8 @@ def opportunity(card, sale, buy, at, fx_fresh):
     if sale['priceJpy'] <= 0 or buy['priceJpy'] <= sale['priceJpy']: return None
     reasons = []
     for label, offer in [('售价', sale), ('回收价', buy)]:
-        if not fresh(offer.get('capturedAt'), at, 6 if offer['store'] == 'ck' else 24): reasons.append(label + '需重新核价')
+        hours = 6 if offer['store'] == 'ck' else 24
+        if not quote_fresh(offer, at, hours): reasons.append(label + '需重新核价')
         if offer.get('failed'): reasons.append(label + '采集异常')
     if sale.get('quantity') is None: reasons.append('库存待确认')
     elif sale['quantity'] <= 0: reasons.append('当前缺货')
@@ -365,9 +372,11 @@ def raw_records(hr, cr, matched, compare, catalog, extra):
             base.update(matchStatus='verified', identityResolved=True)
         else: base['matchStatus'] = 'specialFinish' if finish == 'etched' or special else 'identityUnverified'
         yield base
+    failed_stores = {s['id'] for s in extra.get('stores', []) if s.get('error') or s.get('status') in ('retained', 'unavailable', 'blocked', 'reviewRequired')}
     for row in extra['items']:
         if row.get('buyJpy', 0) > 0:
             base = normalize(row)
+            if row.get('store') in failed_stores: base['failed'] = True
             base['identityResolved'] = base['matchStatus'] == 'verified'
             yield base
 
@@ -379,6 +388,7 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             'originalPrice': float(original if original is not None else price), 'capturedAt': captured,
             'url': url, 'verified': bool(verified), 'quantity': quantity, 'failed': failed,
             **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'variant', 'comment', 'quantityMeaning')},
+            **{k: source[k] for k in ('sourceFile', 'sourcePage', 'sourceRow', 'sourceCol', 'sourceDocumentDate', 'sourceUpdatedAtRaw', 'perCustomerLimit') if source.get(k) is not None},
             'sourceImage': source.get('sourceImage') or source.get('image'),
             'sourceName': source.get('sourceName') or source.get('name'),
             'sourceCn': source.get('sourceCn', source.get('cn')),
@@ -574,7 +584,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     for source in sources:
         quotes = all_quotes[source['id']]
         source.update(displayQuotes=len(quotes), validQuotes=len(quotes), verifiedQuotes=sum(q['verified'] for q in quotes),
-                      recentQuotes=sum(fresh(q['capturedAt'], at) for q in quotes), cardQuotes=sum(q['productType'] == 'card' for q in quotes),
+                      recentQuotes=sum(quote_fresh(q, at) for q in quotes), cardQuotes=sum(q['productType'] == 'card' for q in quotes),
                       sealedQuotes=sum(q['productType'] == 'sealed' for q in quotes), uniquePrints=len({(q['scryfallId'], q['language'], q['finish']) for q in quotes if q['verified']}))
         source.setdefault('catalogItems', len({q['sourceProductId'] for q in quotes})); source.setdefault('exclusions', {})
         source.setdefault('coverageStatus', 'curated' if source['id'] in ('bigmagic', 'toretoku') else 'partial')

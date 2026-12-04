@@ -11,11 +11,21 @@ import tracemalloc
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from build_japan_market import bigweb_indexes, build, chinese_name_index, condition, normalize, raw_records, resolve_bigweb, trusted_chinese_name, write
+from build_japan_market import bigweb_indexes, build, chinese_name_index, condition, make_offer, normalize, raw_records, resolve_bigweb, trusted_chinese_name, write
 from collect_japan_shops import parse_bigmagic, resolve
 
 
 class LosslessBuilderTests(unittest.TestCase):
+    def test_pdf_provenance_and_customer_limit_survive_publication(self):
+        row = {'id': 'pdf-p1-r1-c1', 'name': 'Chrome Mox', 'language': 'EN', 'foil': False,
+               'sourceFile': 'SLZ.pdf', 'sourcePage': 1, 'sourceRow': 1, 'sourceCol': 1,
+               'sourceDocumentDate': '2026-12-03', 'sourceUpdatedAtRaw': '12/03 更新版',
+               'perCustomerLimit': 4}
+        offer = make_offer(row, 'dorasuta_otaroad_mtg', 20000, '2026-12-04T00:00:00Z', 'https://example.test/SLZ.pdf', source=row)
+        self.assertIsNone(offer['quantity'])
+        for field in ('sourceFile', 'sourcePage', 'sourceRow', 'sourceCol', 'sourceDocumentDate', 'sourceUpdatedAtRaw', 'perCustomerLimit'):
+            self.assertEqual(offer[field], row[field])
+
     def test_large_public_export_has_bounded_serialization_memory(self):
         # Repeated real-shaped quotes make output much larger than the input
         # object graph. Serializing the whole document used to exceed the
@@ -121,6 +131,14 @@ class LosslessBuilderTests(unittest.TestCase):
         self.assertEqual({r['sourceProductId'] for r in rows if r['store'] == 'cardrush'}, {'11', '12', '13'})
         self.assertEqual([r['condition'] for r in rows if r['store'] == 'cardrush'], ['NM', 'PLD', 'NM'])
         self.assertEqual(rows[1]['scryfallId'], 'exact')
+
+    def test_retained_shop_quotes_are_preserved_but_flagged_for_recheck(self):
+        f = self.fixture()
+        f['japan_shops_extra.json.gz']['stores'][0].update(status='retained', error='Source PDF changed; awaiting review')
+        rows = list(raw_records(*[f[n] for n in ('hareruya_prices_light.json.gz', 'cardrush_buylist_raw.json.gz', 'cardrush_buylist_matched.json.gz', 'cardrush_hareruya_compare.json.gz', 'hareruya_opportunity_catalog.json.gz', 'japan_shops_extra.json.gz')]))
+        retained = next(r for r in rows if r['store'] == 'bigmagic')
+        self.assertEqual(retained['buyJpy'], 2000)
+        self.assertTrue(retained['failed'])
 
     def test_manifest_hashes_complete_listing_and_condition_gating(self):
         with tempfile.TemporaryDirectory() as tmp:
