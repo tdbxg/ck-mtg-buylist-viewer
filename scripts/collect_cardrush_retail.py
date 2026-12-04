@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Resumable public Card Rush retail inventory, separate from its buylist.
+
+Only ordinary official HTML GETs are used. Each page commits to SQLite before
+moving to its actual next link. Prices remain source SKU quotes, not name-only
+matches. The default scope is the public in-stock directory, not every SKU.
+"""
+from __future__ import annotations
+import argparse
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import fcntl
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import sqlite3
+import time
+import unicodedata
+import uuid
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.request import Request, urlopen
+
+from hareruya_capture import Document
+from match_cardrush_buylist import parse_name, set_code
+
+ORIGIN = 'https://www.cardrush-mtg.jp'
+START = ORIGIN + '/product-list?available=1'
+CONDITION_URL = ORIGIN + '/page/2'
+STORE = 'cardrush'
+MAX_BYTES = 8 * 1024 * 1024
+BLOCKED = {401, 403, 429, 451}
+PARSER_REVISION = 2
+SPECIAL = re.compile(r'サージ|テクスチャ|ギャラクシー|ダブルレインボウ|コンフェッティ|フラクチャー|オイルスリック|ネオン|レイズド|ステップアンドコンプリート|ハロー|リップル|マナFOIL|ファセット|surge|textured|galaxy|confetti|fracture|oil.slick|raised|neon|halo|ripple|mana.foil|facet', re.I)
+GRADE = re.compile(r'^\s*(?:\[|〔|【)(NM-?|EX\+?|PLD|HPLD|POOR|SP|MP|HP|LP|M)(?:\]|〕|】)', re.I)
+
+
+def utcnow(): return datetime.now(timezone.utc).isoformat(timespec='seconds')
+def digest(raw): return hashlib.sha256(raw).hexdigest()
+def stamp(value): return datetime.fromisoformat(value.replace('Z', '+00:00'))
+def json_text(value): return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
+def atomic(path, raw):
+    path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
+    pending = path.with_name(path.name + '.tmp')
+    try: pending.write_bytes(raw); pending.replace(path)
+    finally: pending.unlink(missing_ok=True)
+
+
+def atomic_json(path, value):
+    raw = json_text(value).encode()
+    atomic(path, gzip.compress(raw, mtime=0) if str(path).endswith('.gz') else raw)
+
+
+def official_url(url, listing=False):
+    p = urlsplit(url)
+    if p.scheme != 'https' or p.netloc != 'www.cardrush-mtg.jp' or p.fragment:
+        raise ValueError('Unexpected source host or URL')
+    if listing:
+        if p.path != '/product-list' or set(parse_qs(p.query)) - {'available', 'page', 'num', 'sort'}:
+            raise ValueError('Unexpected public directory path/query')
+        query = parse_qs(p.query)
+        if any(len(v) != 1 for v in query.values()): raise ValueError('Repeated directory query')
+        if query.get('available', ['1'])[0] != '1': raise ValueError('Unsupported inventory filter')
+        if query.get('num', ['100'])[0] != '100': raise ValueError('Only the observed 100-item page size is supported')
+        if query.get('sort', ['featured'])[0] != 'featured': raise ValueError('Only the observed default ordering is supported')
+        if not query.get('page', ['1'])[0].isdigit() or int(query.get('page', ['1'])[0]) < 1:
+            raise ValueError('Invalid public page number')
+    return url
+
+
+def fetch_html(url):
+    official_url(url)
+    with urlopen(Request(url, headers={'User-Agent': 'MTG-Price-Viewer/1.0', 'Accept': 'text/html', 'Accept-Encoding': 'gzip'}), timeout=40) as response:
+        official_url(response.geturl())
+        if response.status != 200: raise ValueError(f'HTTP {response.status}')
+        raw = response.read(MAX_BYTES + 1)
+        encoding = response.headers.get('Content-Encoding', '').lower()
+    if len(raw) > MAX_BYTES: raise ValueError('Compressed source page exceeds bounded size')
+    if encoding == 'gzip':
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream: raw = stream.read(MAX_BYTES + 1)
+    elif encoding not in {'', 'identity'}: raise ValueError('Unexpected source content encoding')
+    if len(raw) > MAX_BYTES: raise ValueError('Source page exceeds bounded size')
+    return raw
+
+
+def node_with(node, class_name):
+    return next(node.find_all(lambda n: n.has_class(class_name)), None)
+
+
+def parse_condition_policy(raw):
+    text = unicodedata.normalize('NFKC', Document(raw.decode('utf-8')).root.text())
+    if not re.search(r'特に表記が無い場合\s*ニアミント\(NM\).{0,15}ニアミントマイナス\(NM-\)', text):
+        raise ValueError('Official unmarked condition range not recognized; do not assume NM')
+    return {'url': CONDITION_URL, 'sha256': digest(raw), 'defaultCondition': 'NM_RANGE',
+            'defaultConditionRaw': 'NM～NM-', 'evidence': 'Official /page/2 states unmarked cards are NM through NM-; this is not a strict NM guarantee'}
+
+
+def parse_title(title, policy):
+    """Keep explicit treatments and source grades; never infer a new SKU."""
+    raw = title.strip(); remaining = raw
+    graded = bool(re.search(r'〔[^〕]*(?:PSA|BGS|CGC|鑑定)[^〕]*〕', raw, re.I))
+    signed = bool(re.search(r'[\[〔(（][^\]〕)）]*(?:サイン|Signed|Inked|Stamped|インクド|スタンプ)[^\]〕)）]*[\]〕)）]', raw, re.I))
+    match = GRADE.match(remaining)
+    grade = match[1].upper() if match else ''
+    if match: remaining = remaining[match.end():].lstrip()
+    # Grade badges are metadata, not part of the card name sent to matching.
+    remaining = re.sub(r'^〔[^〕]*(?:PSA|BGS|CGC|鑑定)[^〕]*〕', '', remaining, flags=re.I).lstrip()
+    lang_match = re.search(r'《([^》]*)》\s*【([^】]+)】\s*$', remaining)
+    language = {'英語': 'EN', '日本語': 'JP'}.get(lang_match[1], 'unknown') if lang_match else 'unknown'
+    raw_set = lang_match[2].strip() if lang_match else ''
+    card_rush_name = remaining[:lang_match.start()].strip() if lang_match else remaining
+    # A sale marker is promotional context, not a printing name.
+    card_rush_name = re.sub(r'^☆SALE☆\s*', '', card_rush_name)
+    collector, parsed_finish, jp, en, treatments = parse_name(card_rush_name)
+    prefix = re.match(r'^(?:\([^()]+\))*', card_rush_name).group(0)
+    markers = re.findall(r'\(([^()]+)\)', prefix)
+    # A new, named Foil treatment must not silently become ordinary Foil.
+    decorated_foil = any(re.search(r'foil|フォイル', m, re.I) and not re.fullmatch(r'foil|フォイル', m, re.I) for m in markers)
+    if SPECIAL.search(prefix): finish = 'special'
+    elif re.search(r'エッチング|etched', prefix, re.I): finish = 'etched'
+    elif decorated_foil: finish = 'special'
+    elif re.search(r'foil|フォイル', prefix, re.I) or re.search(r'\bFOIL\b', raw_set, re.I): finish = 'foil'
+    else: finish = parsed_finish
+    if graded: condition, condition_raw = 'GRADED', re.search(r'〔([^〕]*(?:PSA|BGS|CGC|鑑定)[^〕]*)〕', raw, re.I)[1]
+    elif signed: condition, condition_raw = 'SIGNED', grade or 'Signed/Inked/Stamped'
+    elif grade:
+        condition = 'NM' if grade in {'NM', 'M'} else 'DAMAGED' if grade == 'POOR' else 'PLD'
+        condition_raw = grade
+    elif policy:
+        condition, condition_raw = 'NM_RANGE', 'NM～NM-'
+    else: condition, condition_raw = 'unknown', ''
+    basis = ('Explicit product title grade' if grade or graded or signed else
+             'Unmarked condition range NM～NM-, not strict NM: ' + CONDITION_URL if policy else 'Condition policy not verified')
+    return {'name': en, 'nameJa': jp, 'rawName': raw, 'cardRushName': card_rush_name,
+            'rawSet': raw_set, 'set': set_code(raw_set) or '', 'collectorNumber': collector or '',
+            'language': language, 'finish': finish, 'foil': True if finish == 'foil' else False if finish == 'nonfoil' else None,
+            'condition': condition, 'conditionRaw': condition_raw, 'conditionBasis': basis,
+            'conditionPolicyUrl': CONDITION_URL if policy else None, 'conditionPolicySha256': policy.get('sha256') if policy else None,
+            'treatmentMarkers': markers, 'treatments': treatments, 'variant': prefix,
+            'finishEvidence': 'Explicit source prefix/edition marker' if prefix or 'FOIL' in raw_set.upper() else 'Source standard listing without a Foil marker; original title retained',
+            'matchStatus': 'unmatched', 'parserRevision': PARSER_REVISION}
+
+
+def parse_listing(raw, url, captured_at, policy):
+    official_url(url, listing=True)
+    page = int(parse_qs(urlsplit(url).query).get('page', ['1'])[0]); scope_stock = 'available' in parse_qs(urlsplit(url).query)
+    root = Document(raw.decode('utf-8')).root
+    counter = node_with(root, 'category_item_count')
+    if counter is None or not re.fullmatch(r'[\d,]+\s*件', counter.text()): raise ValueError('Public directory item count missing')
+    total = int(re.sub(r'\D', '', counter.text()))
+    selectors = list(root.find_all(lambda n: n.tag == 'select' and n.attrs.get('name') == 'num'))
+    selected = [o.attrs.get('value') for s in selectors for o in s.find_all(lambda n: n.tag == 'option' and 'selected' in n.attrs)]
+    if selected != ['100']: raise ValueError('Unexpected public page size')
+    available = next(root.find_all(lambda n: n.tag == 'input' and n.attrs.get('name') == 'available' and n.attrs.get('type') == 'checkbox'), None)
+    if available is None or ('checked' in available.attrs) != scope_stock: raise ValueError('Source inventory filter does not match requested scope')
+    links = list(root.find_all(lambda n: n.tag == 'a' and n.has_class('item_data_link')))
+    expected_count = max(0, min(100, total - (page - 1) * 100))
+    if len(links) != expected_count: raise ValueError(f'Unaccounted public rows: expected {expected_count}, found {len(links)}')
+    if not links and total: raise ValueError('Empty page while public directory advertises products')
+    next_links = {urljoin(url, n.attrs['href']) for n in root.find_all(lambda n: n.tag == 'a' and n.has_class('to_next_page'))}
+    if len(next_links) > 1: raise ValueError('Conflicting next-page links')
+    next_url = next(iter(next_links), None)
+    if next_url:
+        official_url(next_url, listing=True)
+        nq = parse_qs(urlsplit(next_url).query)
+        if int(nq.get('page', ['1'])[0]) != page + 1 or ('available' in nq) != scope_stock:
+            raise ValueError('Next link skips a page or changes stock scope')
+    if bool(next_url) != (page * 100 < total): raise ValueError('Pagination does not account for advertised total')
+    ids = []; rows = []; exclusions = []; sha = digest(raw)
+    for link in links:
+        product_url = official_url(urljoin(ORIGIN, link.attrs.get('href', '')))
+        product = re.fullmatch(r'/product/(\d+)', urlsplit(product_url).path)
+        if not product: raise ValueError('Public SKU URL missing numeric product identity')
+        pid = product[1]; ids.append(pid)
+        name = node_with(link, 'goods_name'); price = node_with(link, 'selling_price'); stock = node_with(link, 'stock')
+        if name is None or price is None: raise ValueError(f'Public SKU {pid} missing name or sale price')
+        title = name.text(); price_text = price.text(); stock_text = stock.text() if stock else ''
+        reason = None
+        if re.search(r'当店初利用|初めての方|お一人様.*限定', title): reason = 'restrictedIntroductoryOffer'
+        elif re.search(r'【(?:未開封BOX|サプライ|未開封パック|パック|福袋)】', title): reason = 'notSingleCard'
+        elif re.search(r'[～〜~]', price_text): reason = 'priceRangeRequiresSkuSelection'
+        match = re.fullmatch(r'\s*([\d,]+)円\s*\(税込\)\s*', unicodedata.normalize('NFKC', price_text))
+        if not reason and not match: raise ValueError(f'Unrecognized retail price for SKU {pid}: {price_text}')
+        if reason: exclusions.append({'sourceProductId': pid, 'reason': reason, 'rawName': title}); continue
+        value = int(match[1].replace(',', ''))
+        if value <= 0: exclusions.append({'sourceProductId': pid, 'reason': 'nonPositivePrice', 'rawName': title}); continue
+        quantity = None; stock_status = 'unknown'
+        count = re.fullmatch(r'在庫数\s*([\d,]+)枚', stock_text)
+        if count: quantity = int(count[1].replace(',', '')); stock_status = 'in_stock' if quantity > 0 else 'out_of_stock'
+        elif stock_text in {'在庫なし', '売り切れ', 'SOLD OUT'}: quantity = 0; stock_status = 'out_of_stock'
+        elif re.fullmatch(r'在庫数\s*[\d,]+(?:個|セット|パック|BOX)', stock_text):
+            exclusions.append({'sourceProductId': pid, 'reason': 'nonCardStockUnit', 'rawName': title}); continue
+        elif stock_text in {'在庫あり', '在庫有り'}: stock_status = 'in_stock'
+        image = next(link.find_all(lambda n: n.tag == 'img' and n.attrs.get('alt') == title), None)
+        row = {**parse_title(title, policy), 'id': pid, 'sourceProductId': pid, 'store': STORE,
+               'productType': 'card', 'unit': 'card', 'saleJpy': value, 'currency': 'JPY', 'taxIncluded': True,
+               'quantity': quantity, 'stockStatus': stock_status, 'stockEvidence': stock_text or 'No explicit per-SKU availability text',
+               'stockObservedAt': captured_at, 'capturedAt': captured_at, 'sourceUpdatedAt': None,
+               'sourceUrl': product_url, 'sourceListUrl': url, 'sourcePage': page, 'sourceSha256': sha,
+               'image': urljoin(ORIGIN, image.attrs.get('data-x2') or image.attrs.get('src', '')) if image else '',
+               'failed': False}
+        rows.append(row)
+    if len(set(ids)) != len(ids): raise ValueError('Duplicate SKU inside a public page')
+    return {'items': rows, 'sourceIds': ids, 'exclusions': exclusions, 'total': total, 'page': page,
+            'nextUrl': next_url, 'sha256': sha, 'scope': 'inStockPublicDirectory' if scope_stock else 'allPublicProducts'}
+
+
+def database(path):
+    db = sqlite3.connect(path)
+    db.execute('PRAGMA journal_mode=WAL'); db.execute('PRAGMA synchronous=FULL')
+    db.executescript('''CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, payload TEXT NOT NULL, seen_run TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS pages (url TEXT PRIMARY KEY, page INTEGER, captured_at TEXT, sha TEXT, source_count INTEGER, accepted_count INTEGER, exclusions TEXT);''')
+    return db
+
+
+def read_state(db, key, default=None):
+    found = db.execute('SELECT value FROM state WHERE key=?', (key,)).fetchone()
+    return json.loads(found[0]) if found else default
+
+
+def put_state(db, key, value): db.execute('INSERT OR REPLACE INTO state VALUES (?,?)', (key, json_text(value)))
+
+
+def upgrade_saved_identities(db):
+    """Apply parser corrections to original titles without refreshing quotes."""
+    if read_state(db, 'parserRevision') == PARSER_REVISION: return
+    with db:
+        for pid, raw in db.execute('SELECT id,payload FROM products').fetchall():
+            row = json.loads(raw)
+            historical_policy = {'sha256': row['conditionPolicySha256']} if row.get('conditionPolicySha256') else None
+            row.update(parse_title(row['rawName'], historical_policy))
+            db.execute('UPDATE products SET payload=? WHERE id=?', (json_text(row), pid))
+        put_state(db, 'parserRevision', PARSER_REVISION)
+
+
+def write_snapshot(db, output, status, error=None):
+    scan = read_state(db, 'scan', {})
+    rows = [json.loads(p[0]) for p in db.execute('SELECT payload FROM products ORDER BY id')]
+    if error:
+        rows = [{**r, 'failed': True, 'refreshError': error} for r in rows]
+    coverage = 'completePublicDirectory' if scan.get('complete') else 'partial'
+    at = utcnow(); progress = {'scope': scan.get('scope', 'inStockPublicDirectory'), 'pagesCompleted': scan.get('pages', 0),
+        'advertisedProducts': scan.get('firstTotal'), 'lastAdvertisedProducts': scan.get('lastTotal'), 'nextUrl': scan.get('nextUrl'),
+        'uniqueObservedProducts': db.execute('SELECT COUNT(*) FROM seen').fetchone()[0], 'duplicateProducts': scan.get('duplicates', 0),
+        'excludedProducts': scan.get('exclusions', {}), 'traversalComplete': bool(scan.get('traversalComplete')),
+        'scanStartedAt': scan.get('startedAt'), 'scanCompletedAt': scan.get('completedAt')}
+    payload = {'meta': {'schemaVersion': 1, 'kind': 'retail', 'generatedAt': at, 'rowsValidated': True,
+                       'coverage': coverage, 'rows': len(rows), 'complete': bool(scan.get('complete')), **progress},
+               'stores': [{'id': STORE, 'name': 'Card Rush', 'url': START, 'status': status,
+                           'capturedAt': scan.get('lastSuccessAt'), 'error': error, 'coverage': coverage, **progress}], 'items': rows}
+    if rows:
+        atomic_json(output / 'cardrush-retail.json.gz', payload)
+        if not error: atomic_json(output / 'cardrush-retail.last-success.json.gz', payload)
+    receipt = {'status': status, 'error': error, 'checkedAt': at, 'rows': len(rows), 'snapshotAvailable': bool(rows), **progress,
+               'blockedUntil': scan.get('blockedUntil')}
+    atomic_json(output / 'cardrush-retail-status.json', receipt)
+    return receipt
+
+
+def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_hours=1,
+            all_products=False, fetcher=None, sleeper=time.sleep, clock=time.monotonic):
+    output = Path(output_dir); output.mkdir(parents=True, exist_ok=True)
+    fetcher = fetcher or fetch_html; start_url = ORIGIN + '/product-list' if all_products else START
+    scope = 'allPublicProducts' if all_products else 'inStockPublicDirectory'
+    started = clock(); last_request = None; pages_this_call = 0
+    with (output / 'cardrush-retail.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        db = database(output / 'cardrush-retail.sqlite3')
+        try:
+            upgrade_saved_identities(db)
+            scan = read_state(db, 'scan', {})
+            if scan.get('blockedUntil') and stamp(utcnow()) < stamp(scan['blockedUntil']):
+                return write_snapshot(db, output, 'retained', 'Source access cooldown; no request attempted')
+            if scan and scan.get('scope') != scope: raise ValueError('Existing checkpoint belongs to a different directory scope; use a separate output directory')
+            if scan.get('traversalComplete') and stamp(utcnow()) - stamp(scan['completedAt']) < timedelta(hours=refresh_hours):
+                return write_snapshot(db, output, 'ok' if scan.get('complete') else 'partial')
+            if not scan or scan.get('traversalComplete') or scan.get('restartRequired'):
+                scan = {'runId': uuid.uuid4().hex, 'scope': scope, 'startedAt': utcnow(), 'nextUrl': start_url,
+                        'pages': 0, 'duplicates': 0, 'exclusions': {}, 'complete': False, 'traversalComplete': False}
+                with db:
+                    db.execute('DELETE FROM seen'); db.execute('DELETE FROM pages'); put_state(db, 'scan', scan)
+            def request(url, filename):
+                nonlocal last_request
+                if last_request is not None: sleeper(max(0, max(1, min_interval) - (clock() - last_request)))
+                last_request = clock(); raw = fetcher(url)
+                if not isinstance(raw, bytes) or len(raw) > MAX_BYTES: raise ValueError('Invalid or oversized source response')
+                captured = utcnow(); atomic(output / filename, raw)
+                atomic_json(output / (filename + '.receipt.json'), {'url': url, 'capturedAt': captured, 'bytes': len(raw), 'sha256': digest(raw)})
+                return raw, captured
+            policy = read_state(db, 'conditionPolicy')
+            if not policy or stamp(utcnow()) - stamp(policy['capturedAt']) >= timedelta(hours=24):
+                raw, at = request(CONDITION_URL, 'latest-condition.html'); policy = {**parse_condition_policy(raw), 'capturedAt': at}
+                with db: put_state(db, 'conditionPolicy', policy)
+            while scan.get('nextUrl') and pages_this_call < max_pages and clock() - started < max_seconds:
+                url = scan['nextUrl']; raw, captured = request(url, 'latest-page.html')
+                page = parse_listing(raw, url, captured, policy)
+                with db:
+                    for pid in page['sourceIds']:
+                        if db.execute('INSERT OR IGNORE INTO seen VALUES (?)', (pid,)).rowcount == 0: scan['duplicates'] += 1
+                    for row in page['items']:
+                        db.execute('INSERT OR REPLACE INTO products VALUES (?,?,?)', (row['sourceProductId'], json_text(row), scan['runId']))
+                    for excluded in page['exclusions']:
+                        previous = db.execute('SELECT payload FROM products WHERE id=?', (excluded['sourceProductId'],)).fetchone()
+                        if previous:
+                            old = json.loads(previous[0]); old.update(quantity=None, stockStatus='unknown', failed=True, refreshError=excluded['reason'], stockEvidence='Current listing cannot be interpreted as an eligible single-card quote')
+                            db.execute('UPDATE products SET payload=?,seen_run=? WHERE id=?', (json_text(old), scan['runId'], excluded['sourceProductId']))
+                    counts = Counter(scan['exclusions']); counts.update(e['reason'] for e in page['exclusions']); scan['exclusions'] = dict(counts)
+                    scan.setdefault('firstTotal', page['total']); scan['lastTotal'] = page['total']; scan['pages'] += 1
+                    scan['countsDrifted'] = scan.get('countsDrifted', False) or page['total'] != scan['firstTotal']
+                    scan.update(nextUrl=page['nextUrl'], lastSuccessAt=captured)
+                    db.execute('INSERT OR REPLACE INTO pages VALUES (?,?,?,?,?,?,?)', (url, page['page'], captured, page['sha256'], len(page['sourceIds']), len(page['items']), json_text(page['exclusions'])))
+                    if not page['nextUrl']:
+                        observed = db.execute('SELECT COUNT(*) FROM seen').fetchone()[0]
+                        scan.update(traversalComplete=True, completedAt=captured,
+                                    complete=not scan['countsDrifted'] and not scan['duplicates'] and observed == page['total'])
+                        # A vanished in-stock listing is unknown, never a measured zero.
+                        for pid, raw_old in db.execute('SELECT id,payload FROM products WHERE seen_run!=?', (scan['runId'],)).fetchall():
+                            old = json.loads(raw_old); old.update(quantity=None, stockStatus='unknown', failed=True,
+                                stockEvidence='Not seen in the completed public in-stock traversal; current availability unknown',
+                                stockObservedAt=captured, refreshError='Not observed in the latest directory traversal')
+                            db.execute('UPDATE products SET payload=? WHERE id=?', (json_text(old), pid))
+                    put_state(db, 'scan', scan)
+                pages_this_call += 1
+            result = write_snapshot(db, output, 'ok' if scan.get('complete') else 'partial')
+            result['pagesThisRun'] = pages_this_call
+            return result
+        except Exception as error:
+            scan = read_state(db, 'scan', {})
+            if isinstance(error, HTTPError) and error.code in BLOCKED:
+                scan['blockedUntil'] = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(timespec='seconds')
+            elif isinstance(error, ValueError): scan['restartRequired'] = True
+            with db: put_state(db, 'scan', scan)
+            return write_snapshot(db, output, 'retained' if db.execute('SELECT COUNT(*) FROM products').fetchone()[0] else 'error', type(error).__name__ + ': ' + str(error))
+        finally: db.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output-dir', required=True, type=Path)
+    parser.add_argument('--max-pages', type=int, default=120)
+    parser.add_argument('--max-seconds', type=float, default=900)
+    parser.add_argument('--min-interval', type=float, default=1)
+    parser.add_argument('--refresh-hours', type=float, default=1)
+    parser.add_argument('--all-products', action='store_true', help='Scan all SKUs; default prioritizes the official in-stock filter')
+    args = parser.parse_args()
+    if args.max_pages < 1 or args.max_seconds < 1 or args.min_interval < 1 or args.refresh_hours <= 0: parser.error('Positive bounds required; min-interval must be at least one second')
+    result = collect(**vars(args)); print(json.dumps(result, ensure_ascii=False))
+    return 0 if result['snapshotAvailable'] else 1
+
+
+if __name__ == '__main__': raise SystemExit(main())

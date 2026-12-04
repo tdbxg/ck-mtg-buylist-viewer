@@ -19,6 +19,7 @@ from collect_japan_shops import ALIASES, index_prints, resolve
 from hareruya_bulk_prints import read_cards
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key
+from japan_retail import load_snapshots, resolve_cardrush, retail_summary, stock_state
 
 ROOT = Path(__file__).resolve().parents[1]
 CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'language',
@@ -98,18 +99,23 @@ def opportunity(card, sale, buy, at, fx_fresh):
     if not sale.get('scryfallId') or sale['language'] not in ('EN', 'JP'): return None
     if sale['finish'] not in ('foil', 'nonfoil'): return None
     if any(sale.get(k) != buy.get(k) for k in ('language', 'finish', 'scryfallId')): return None
-    if sale['condition'] != 'NM' or buy['condition'] != 'NM': return None
+    range_grade = sale['condition'] == 'NM_RANGE' and sale['store'] == 'cardrush' and sale.get('retailSource') is True and sale.get('conditionRaw') == 'NM～NM-'
+    if (sale['condition'] != 'NM' and not range_grade) or buy['condition'] != 'NM': return None
     if sale['priceJpy'] <= 0 or buy['priceJpy'] <= sale['priceJpy']: return None
     reasons = []
     for label, offer in [('售价', sale), ('回收价', buy)]:
         hours = 6 if offer['store'] == 'ck' else 24
         if not quote_fresh(offer, at, hours): reasons.append(label + '需重新核价')
         if offer.get('failed'): reasons.append(label + '采集异常')
-    if sale.get('quantity') is None: reasons.append('库存待确认')
-    elif sale['quantity'] <= 0: reasons.append('当前缺货')
+    if stock_state(sale) == 'unknown': reasons.append('库存待确认')
+    elif stock_state(sale) == 'out_of_stock': reasons.append('当前缺货')
+    if sale['condition'] == 'NM_RANGE': reasons.append('销售品相为 NM～NM-，回收需验品')
+    if sale.get('retailSource') and sale.get('taxIncluded') is not True: reasons.append('售价税费需核对')
     if buy.get('quantity') == 0: return None
     if not fx_fresh and (sale['store'] == 'ck' or buy['store'] == 'ck'): reasons.append('汇率需更新')
-    return {'id': card['key'] + '|' + sale['store'] + '|' + buy['store'],
+    offer_id = card['key'] + '|' + sale['store'] + '|' + buy['store']
+    if sale.get('retailSource'): offer_id += '|' + sale['sourceProductId']
+    return {'id': offer_id,
             **{field: card.get(field) for field in CARD_FIELDS}, 'sale': sale, 'buy': buy,
             'grossJpy': round(buy['priceJpy'] - sale['priceJpy'], 2),
             'status': 'recentInStock' if not reasons else 'review', 'reasons': reasons}
@@ -389,6 +395,7 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             'url': url, 'verified': bool(verified), 'quantity': quantity, 'failed': failed,
             **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'variant', 'comment', 'quantityMeaning')},
             **{k: source[k] for k in ('sourceFile', 'sourcePage', 'sourceRow', 'sourceCol', 'sourceDocumentDate', 'sourceUpdatedAtRaw', 'perCustomerLimit') if source.get(k) is not None},
+            **{k: source[k] for k in ('retailSource', 'stockStatus', 'stockEvidence', 'taxIncluded', 'priceEvidence') if k in source},
             'sourceImage': source.get('sourceImage') or source.get('image'),
             'sourceName': source.get('sourceName') or source.get('name'),
             'sourceCn': source.get('sourceCn', source.get('cn')),
@@ -416,7 +423,7 @@ def validated_partial(path):
 
 
 def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None,
-          bigweb_partial=None, shops_snapshot=None):
+          bigweb_partial=None, shops_snapshot=None, retail_snapshots=None):
     input_dir = Path(input_dir or ROOT); output_dir = Path(output_dir or input_dir)
     at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     load = lambda name, default=None: read(name, input_dir, default)
@@ -438,8 +445,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     if progress.get('publishedSnapshotId') and progress.get('publishedSnapshotId') == bigweb.get('meta', {}).get('snapshotId'):
         quarantine = {str(x) for x in progress.get('quarantineProductIds', [])}
     records = list(raw_records(hr, cr, matched, compare, catalog, extra))
+    retail_records, retail_stores = load_snapshots(retail_snapshots)
     path = Path(catalog_path or input_dir / '.cache/hareruya-scryfall/default.jsonl.gz')
-    if bigweb['items']:
+    if bigweb['items'] or any(r['store'] in ('bigweb_online', 'toretoku') for r in retail_records):
         aliases = defaultdict(set)
         for r in hr['items']:
             if r.get('name') and r.get('nameJa'): aliases[name_key(r['name'])].add(name_key(r['nameJa']))
@@ -450,8 +458,17 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             row = normalize({**source, 'store': 'bigweb_online'})
             row = normalize(resolve_bigweb(row, index, unique))
             row['identityResolved'] = row['matchStatus'] == 'verified'; records.append(row)
+        for source in retail_records:
+            if source['store'] not in ('bigweb_online', 'toretoku'): continue
+            row = normalize(source)
+            if source['store'] == 'bigweb_online': row = normalize(resolve_bigweb(row, index, unique))
+            elif row['finish'] in ('foil', 'nonfoil') and row['language'] in ('EN', 'JP'):
+                row = normalize(resolve(row, index))
+            else: row['matchStatus'] = 'unsupportedRetailIdentity'
+            source.update(row, identityResolved=row['matchStatus'] == 'verified')
         del index, unique, aliases
-    needed = {r.get('scryfallId') for r in records if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
+    retail_records = [r for r in retail_records if r['store'] != 'cardrush'] + resolve_cardrush([r for r in retail_records if r['store'] == 'cardrush'], path)
+    needed = {r.get('scryfallId') for r in records + retail_records if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
     references = identity_references(ck['cards'], path, needed)
     cn_indexes = chinese_name_index(ck['cards'])
     # Explicit packaging language can correct old search-locale labels. If
@@ -466,7 +483,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                 row['language'] = row.get('sourceLanguage', row['language'])
                 row['languageStatus'] = 'conflictingSourceLanguages'
     identity_mismatches = 0; cn_corrected = 0; cn_omitted = 0
-    for row in records:
+    for row in records + retail_records:
         row['sourceName'] = row.get('name'); row['sourceCn'] = row.get('cn')
         if row.get('identityResolved') and not name_matches_identity(row, references):
             row['sourceScryfallId'] = row.pop('scryfallId', None)
@@ -521,6 +538,14 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         card = add_card(source, identity)
         sales[identity].append(make_offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),
                             quantity=(row.get('saleStock') or {}).get('EN', {}).get('NM'), failed=bool(row.get('saleCaptureError')), source=source))
+    for row in retail_records:
+        if (not row.get('identityResolved') or row.get('productType') != 'card'
+                or row.get('finish') not in ('foil', 'nonfoil') or row.get('language') not in ('EN', 'JP')
+                or row.get('condition') not in ('NM', 'NM_RANGE')): continue
+        identity = key(row['scryfallId'], row['finish'] == 'foil', row['language'])
+        card = add_card(row, identity)
+        sales[identity].append(make_offer(card, row['store'], row['saleJpy'], row['capturedAt'], row['sourceUrl'],
+                                          quantity=row.get('quantity'), failed=row.get('failed', False), source=row))
     recent_skus = defaultdict(list)
     for row in recent_ck['cards']: recent_skus[row['sku']].append(row)
     ck_index = defaultdict(list)
@@ -544,10 +569,13 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         sellers = defaultdict(list)
         for q in offers: sellers[q['store']].append(q)
         for group in sellers.values():
-            if len(group) != 1: continue
-            for buy in buys.get(identity, []):
-                result = opportunity(cards[identity], group[0], buy, at, fresh(fx.get('sourceAt'), at, 72))
-                if result: opportunities.append(result)
+            # Each new retail SKU is independently quoted. Do not silently drop
+            # known-stock SKUs because another condition range shares a print.
+            if len(group) != 1 and not all(q.get('retailSource') for q in group): continue
+            for sale in group:
+                for buy in buys.get(identity, []):
+                    result = opportunity(cards[identity], sale, buy, at, fresh(fx.get('sourceAt'), at, 72))
+                    if result: opportunities.append(result)
     opportunities.sort(key=lambda x: -x['grossJpy'])
     rows = sorted((c for c in cards.values() if c['quotes']), key=lambda x: x['key'])
     for card in rows:
@@ -589,12 +617,22 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         source.setdefault('catalogItems', len({q['sourceProductId'] for q in quotes})); source.setdefault('exclusions', {})
         source.setdefault('coverageStatus', 'curated' if source['id'] in ('bigmagic', 'toretoku') else 'partial')
         source['matchReasons'] = dict(Counter(q['matchStatus'] for q in quotes))
+    for sid, source in retail_stores.items():
+        registered = next((s for s in sources if s['id'] == sid), None)
+        if registered is None:
+            registered = {'id': sid, 'name': source['name'], 'url': source['url'], 'status': 'retailOnly',
+                          'coverageStatus': 'retailOnly', 'coverage': '已接入售价；尚无回收目录', 'displayQuotes': 0,
+                          'validQuotes': 0, 'cardQuotes': 0, 'sealedQuotes': 0, 'verifiedQuotes': 0}
+            sources.append(registered)
+        registered['retail'] = retail_summary(source, [r for r in retail_records if r['store'] == sid])
     meta = {'schemaVersion': 2, 'generatedAt': at, 'rows': len(rows), 'validQuotes': len(quote_ids), 'opportunities': len(opportunities), 'conflictingQuotesExcluded': conflicts,
             'usdJpy': usd_jpy, 'jpyCny': jpy_cny, 'fxSourceAt': fx.get('sourceAt'), 'fxSource': 'https://open.er-api.com/v6/latest/USD',
             'ckObservedAt': ck['meta']['generatedAt'], 'ckSourceTimeRaw': ck['meta'].get('cardKingdomCreatedAt'),
             'ckRecentObservedAt': recent_ck['meta'].get('capturedAt'), 'ckRecentSourceTimeRaw': recent_ck['meta'].get('sourceCreatedAtRaw'),
-            'scope': 'All positive source quotes displayed; spreads require exact printing, same language/finish, card product and NM on both sides.',
-            'retailSources': ['ck', 'hareruya'], 'buySources': ['ck'] + [s['id'] for s in sources if s['displayQuotes']]}
+            'scope': 'All positive source quotes displayed; spreads require exact printing, same language/finish, card product, NM buy grade, and NM sale grade or explicitly reviewed Card Rush NM-to-NM-minus range.',
+            'retailSources': ['ck', 'hareruya'] + sorted(retail_stores), 'buySources': ['ck'] + [s['id'] for s in sources if s['displayQuotes']],
+            'additionalRetailQuotes': len(retail_records),
+            'additionalRetailMatched': sum(r.get('identityResolved', False) for r in retail_records)}
     meta.update(bigwebSnapshotId=bigweb.get('meta', {}).get('snapshotId'), bigwebCompletedAt=bigweb.get('meta', {}).get('completedAt'))
     meta.update(bigwebCoverage=bigweb.get('meta', {}).get('coverage'), bigwebComplete=bool(bigweb.get('meta', {}).get('complete') is True or bigweb.get('meta', {}).get('coverage') == 'completePublicDirectory'))
     meta.update(identityNameMismatchesExcluded=identity_mismatches, sourceCnCorrected=cn_corrected, sourceCnOmitted=cn_omitted)
@@ -636,6 +674,7 @@ if __name__ == '__main__':
     parser.add_argument('--bigweb-partial', type=Path)
     parser.add_argument('--shops-snapshot', type=Path)
     parser.add_argument('--catalog', type=Path)
+    parser.add_argument('--retail-snapshot', action='append', type=Path, default=[])
     args = parser.parse_args()
     build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog,
-          args.bigweb_partial, args.shops_snapshot)
+          args.bigweb_partial, args.shops_snapshot, args.retail_snapshot)

@@ -9,7 +9,7 @@
   const names = {ck: 'Card Kingdom', hareruya: '晴屋', cardrush: 'Card Rush', bigmagic: 'BIGMAGIC 秋叶原', bigweb_online: 'BIGWEB 线上', toretoku: 'トレトク', dorasuta: '龙星 Dragon Star'};
   const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', other: '其他语言', unknown: '语言待确认'};
   const finishes = {nonfoil: '非闪', foil: '闪卡', etched: '蚀刻闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
-  const conditions = {NM: 'NM / 美品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
+  const conditions = {NM: 'NM / 美品', NM_RANGE: 'NM～NM- / 需验品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
   const units = {card: '张', box: '盒', pack: '包', set: '套', product: '件', unknown: '件'};
   const DISPLAY_KEY = 'mtg-japan-display-v1';
   let display;
@@ -57,7 +57,7 @@
     if (rowCondition(row) !== 'mixed' && !distinct) return '';
     return `<span class="tag condition-badge">${esc(distinct ? `原店 ${raw}` : conditionName(normalized))}</span>`;
   };
-  const stock = value => { const n = MarketCore.saleQuantity({sale: {quantity: value}}); return n == null ? '库存待确认' : n > 0 ? `有货 ${fmt(n)} 张` : '当前缺货'; };
+  const stock = sale => { const n = MarketCore.saleQuantity({sale}), state = MarketCore.stockState({sale}); return n != null ? n > 0 ? `有货 ${fmt(n)} 张` : '当前缺货' : state === 'in_stock' ? '有货 · 数量未公布' : state === 'out_of_stock' ? '当前缺货' : '库存待确认'; };
   const quota = (row, q) => q.quantity == null ? (q.perCustomerLimit ? `每人每款限 ${fmt(q.perCustomerLimit)} 张 · 总需求未提供` : '回收限额未提供') : Number(q.quantity) === 0 ? '当前暂停回收' : `回收上限 ${fmt(q.quantity)} ${unitName(row, q)}`;
   const matchReason = status => ({finishUnspecified: '闪别未明确', variantUnverified: '特殊版本待核对', specialFinish: '特殊工艺待核对', ambiguousPrint: '存在多个可能版本', conflictingQuotes: '同版本报价存在冲突', nameUnmatched: '牌名待核对', setUnknown: '系列待核对', sourceEditionUnverified: '重印版本待核对', sourceConflict: '原表信息冲突待核对'}[status] || '版本待核对');
   const documentNote = q => q.sourceFile ? `<small>${esc(q.sourceDocumentDate ? `原表 ${q.sourceDocumentDate}` : '原表日期未明确')}${q.sourcePage ? ` · 第 ${esc(q.sourcePage)} 页` : ''}</small>` : '';
@@ -92,7 +92,7 @@
   function routeCard(row) {
     const c = row.calculation;
     const original = q => q.currency === 'USD' ? `$${fmt(q.originalPrice, 2)} ≈ ${yen(q.priceJpy)}` : yen(q.priceJpy);
-    return `<article class="route finish-${finishKind(row)}" data-finish="${finishKind(row)}" data-stock="${MarketCore.stockState(row)}">${identity(row)}<div class="step"><span class="step-label">买入 · NM 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small class="stock-status stock-${MarketCore.stockState(row)}">${stock(row.sale.quantity)}</small><small>采集 ${time(row.sale.capturedAt)}</small><a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))}</small><details class="quote-details"><summary>来源时间</summary><small>采集 ${time(row.buy.capturedAt)}</small>${documentNote(row.buy)}</details><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.recent ? 'good' : ''}">${c.recent ? '有货 · 近期报价' : esc(c.reasons.join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
+    return `<article class="route finish-${finishKind(row)}" data-finish="${finishKind(row)}" data-stock="${MarketCore.stockState(row)}">${identity(row)}<div class="step"><span class="step-label">买入 · ${row.sale.condition === 'NM_RANGE' ? 'NM～NM-' : 'NM'} 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small class="stock-status stock-${MarketCore.stockState(row)}">${stock(row.sale)}</small><small>采集 ${time(row.sale.capturedAt)}</small>${row.sale.retailSource ? `<small>${row.sale.taxIncluded === true ? '含税售价' : '税费口径待核对'}</small>` : ''}<a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))}</small><details class="quote-details"><summary>来源时间</summary><small>采集 ${time(row.buy.capturedAt)}</small>${documentNote(row.buy)}</details><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.recent ? 'good' : ''}">${c.recent ? '有货 · 近期报价' : esc(c.reasons.join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
   }
   function sourceInterrupted(source) {
     const p = source.progress || {};
@@ -155,9 +155,10 @@
       const coverage = noSealed ? `暂无密封公开报价${interrupted ? ` · ${coverageName(s)}` : ''}` : coverageName(s);
       const gap = s.catalogCoverage?.scanFinished && Number(s.catalogCoverage.missingItems) > 0 ? `源站少返回 ${fmt(s.catalogCoverage.missingItems)} 项` : '';
       const warning = interrupted || gap || ['partial', 'retained', 'collecting', 'pending', 'in_progress'].includes(s.coverageStatus || s.status);
-      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed || s.coverageStatus === 'officialEmpty' ? '0' : interrupted ? '待恢复' : /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span>${gap ? `<small class="source-gap warn">${esc(gap)}</small>` : ''}</button>`;
+      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed || s.coverageStatus === 'officialEmpty' ? '0' : interrupted ? '待恢复' : /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span>${gap ? `<small class="source-gap warn">${esc(gap)}</small>` : ''}${s.retail ? `<small class="retail-coverage">售价 ${fmt(s.retail.quotes)} 条 · 有货 ${fmt(s.retail.inStockQuotes)} 条</small><small>${s.retail.complete ? '售价目录本轮已扫描' : '售价目录分批采集中'}${s.retail.status === 'retained' ? ' · 保留旧报价' : ''}</small>` : ''}</button>`;
     }).join('');
     $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(sourceInterrupted(s) ? coverageName(s) : s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}。${sourceProgress(s) ? `${esc(sourceProgress(s))}。` : ''}采集 ${time(s.capturedAt)}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
+    $('sourceDetails').innerHTML += payload.stores.filter(s => s.retail).map(s => `<p class="source-detail"><a href="${link(s.retail.url)}" target="_blank" rel="noreferrer">${esc(s.name)} 售价 ↗</a>：已收录 ${fmt(s.retail.quotes)} 条售价，其中有货 ${fmt(s.retail.inStockQuotes)} 条、版本核对 ${fmt(s.retail.verifiedQuotes)} 条。${s.retail.scope === 'inStockPublicDirectory' ? '范围：公开有货目录，含不同品相' : '范围：NM 单卡目录，含缺货'}。${s.retail.complete ? '本轮选定范围已扫描' : '公开目录仍分批采集'}；采集 ${time(s.retail.capturedAt || s.retail.generatedAt)}${s.retail.status === 'retained' ? '；更新异常，保留旧报价' : ''}。${s.id === 'cardrush' ? 'NM～NM- 为范围品相，回收需验品；' : ''}只把版本、语言、闪别已核对的 NM${s.id === 'cardrush' ? ' 或 NM～NM-' : ''} 商品纳入差价；目录计数不等于正价差数量。</p>`).join('');
     if (!opportunities) {
       $('cardQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.cardQuotes ?? s.displayQuotes ?? 0), 0));
       $('sealedQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.sealedQuotes || 0), 0));
@@ -168,6 +169,12 @@
     for (const source of payload.stores) names[source.id] = source.name;
     $('buyer').innerHTML = '<option value="">全部回收店铺</option>' + payload.stores.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('') + (opportunities ? '<option value="ck">Card Kingdom</option>' : '');
     if ([...$('buyer').options].some(x => x.value === current)) $('buyer').value = current;
+    if (opportunities) {
+      const seller = $('seller'), selected = seller.value;
+      const ids = [...new Set(payload.meta.retailSources || ['ck', 'hareruya', ...payload.items.map(row => row.sale?.store).filter(Boolean)])];
+      seller.innerHTML = '<option value="">全部买入店铺</option>' + ids.map(id => `<option value="${esc(id)}">${esc(shopName(id))}</option>`).join('');
+      if ([...seller.options].some(x => x.value === selected)) seller.value = selected;
+    }
   }
   function populateLanguages() {
     const select = $('language');

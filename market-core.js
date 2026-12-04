@@ -25,7 +25,9 @@
   }
   function stockState(row) {
     const quantity = saleQuantity(row);
-    return quantity == null ? 'unknown' : quantity > 0 ? 'in_stock' : 'out_of_stock';
+    if (quantity != null) return quantity > 0 ? 'in_stock' : 'out_of_stock';
+    const sale = row.sale || {};
+    return sale.quantity == null && sale.stockEvidence && ['in_stock', 'out_of_stock'].includes(sale.stockStatus) ? sale.stockStatus : 'unknown';
   }
   const JAPAN_STORES = ['hareruya', 'cardrush', 'bigmagic', 'bigweb_online', 'toretoku', 'dorasuta', 'dorasuta_otaroad_mtg'];
   function matchesStock(row, selected = 'all', minimum = 0, japaneseStores = JAPAN_STORES) {
@@ -55,7 +57,7 @@
   function eligibleOpportunity(row) {
     const sale = row.sale, buy = row.buy;
     return Boolean(sale && buy && productType(row) === 'card' && productType(sale) === 'card' && productType(buy) === 'card'
-      && sale.condition === 'NM' && buy.condition === 'NM' && sale.verified && buy.verified
+      && (sale.condition === 'NM' || (sale.condition === 'NM_RANGE' && sale.store === 'cardrush' && sale.retailSource && sale.conditionRaw === 'NM～NM-')) && buy.condition === 'NM' && sale.verified && buy.verified
       && sale.store !== buy.store && sale.scryfallId && sale.scryfallId === buy.scryfallId
       && sale.language && sale.language === buy.language && finishOf(sale) === finishOf(buy)
       && ['nonfoil', 'foil'].includes(finishOf(sale)));
@@ -69,6 +71,9 @@
     const stock = stockState(row);
     const stockReason = stock === 'unknown' ? '库存待确认' : stock === 'out_of_stock' ? '当前缺货' : '';
     if (stockReason && !reasons.includes(stockReason)) reasons.push(stockReason);
+    for (const reason of [row.sale.condition === 'NM_RANGE' ? '销售品相为 NM～NM-，回收需验品' : '', row.sale.retailSource && row.sale.taxIncluded !== true ? '售价税费需核对' : '']) {
+      if (reason && !reasons.includes(reason)) reasons.push(reason);
+    }
     for (const [title, q] of [['售价', row.sale], ['回收价', row.buy]]) {
       if (!quoteFresh(q, q.store === 'ck' ? 6 : 24, now) && !reasons.includes(title + '需重新核价')) reasons.push(title + '需重新核价');
     }
