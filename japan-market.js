@@ -82,11 +82,16 @@
   }
   function sourceInterrupted(source) {
     const p = source.progress || {};
-    return Boolean(p.error || ['rejected', 'error', 'paused', 'retained'].includes(p.snapshotState) || ['rejected', 'error', 'paused', 'retained'].includes(p.status));
+    return Boolean(source.error || source.status === 'retained' || p.error || ['rejected', 'error', 'paused', 'retained'].includes(p.snapshotState) || ['rejected', 'error', 'paused', 'retained'].includes(p.status));
   }
   function coverageName(source) {
+    if (source.progress?.retainedPreviousPartial) return sourceInterrupted(source) ? '保留上轮 · 刷新待恢复' : '保留上轮 · 正在刷新';
+    if (source.catalogCoverage) return sourceInterrupted(source) ? '部分已发布 · 更新待恢复' : source.catalogCoverage.scanFinished ? '分页已扫描 · 完整性未确认' : '部分已发布 · 继续采集';
     if (sourceInterrupted(source)) return source.completedAt || source.progress?.lastSuccess?.completedAt ? '采集待恢复 · 上次完整快照保留' : '采集待恢复';
     const value = source.coverageStatus || source.status;
+    if (value === 'officialEmpty') return '官方暂未刊登报价';
+    if (value === 'blocked') return '来源拒绝访问 · 尚未接入';
+    if (['publicCatalogComplete', 'officialPublicLists'].includes(value)) return '已读取全部公开分类';
     if (['collecting', 'in_progress', 'pending'].includes(value)) return '全目录采集中';
     if (['complete', 'full', 'full_catalog'].includes(value)) return '完整公开目录';
     if (value === 'snapshotComplete') return '已纳入完整快照';
@@ -98,6 +103,11 @@
   }
   function sourceProgress(source) {
     const p = source.progress;
+    const coverage = source.catalogCoverage;
+    if (coverage) {
+      const observed = Number(coverage.observedItems || 0), reported = Number(coverage.reportedItems || 0);
+      return `全目录已读取 ${fmt(observed)} 项${reported ? ` · 来源报告 ${fmt(reported)} 项` : ''}（含密封）`;
+    }
     if (!p) return '';
     const scope = p.categories || p.partitions;
     if (scope) {
@@ -126,7 +136,7 @@
       const noSealed = !opportunities && category === 'sealed' && !count;
       const coverage = noSealed ? `暂无密封公开报价${interrupted ? ` · ${coverageName(s)}` : ''}` : coverageName(s);
       const warning = interrupted || ['partial', 'retained', 'collecting', 'pending', 'in_progress'].includes(s.coverageStatus || s.status);
-      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed ? '0' : interrupted ? '待恢复' : /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span><small>${!opportunities && category === 'sealed' ? '原店规格 · 盒 / 包 / 套分别计价' : `${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}`}</small><small>${progress ? esc(progress) : time(s.capturedAt)}</small></button>`;
+      return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed || s.coverageStatus === 'officialEmpty' ? '0' : interrupted ? '待恢复' : /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span><small>${!opportunities && category === 'sealed' ? '原店规格 · 盒 / 包 / 套分别计价' : `${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}`}</small><small>${progress ? esc(progress) : time(s.capturedAt)}</small></button>`;
     }).join('');
     $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(sourceInterrupted(s) ? coverageName(s) : s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间，显示采集时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
     if (!opportunities) {

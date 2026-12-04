@@ -370,18 +370,45 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             'scryfallId': card.get('scryfallId'), 'language': source['language']}
 
 
-def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None):
+def validated_partial(path):
+    data = read(str(path))
+    meta = data.get('meta', {})
+    if (meta.get('complete') is not False or meta.get('coverage') != 'verifiedPartialDirectory'
+            or meta.get('rowsValidated') is not True or not meta.get('snapshotId')
+            or meta.get('completedAt') or not isinstance(data.get('items'), list)):
+        raise ValueError('BIGWEB partial snapshot requires validated rows and explicit incomplete coverage')
+    identifiers = set()
+    for row in data['items']:
+        identifier = str(row.get('sourceProductId') or row.get('id') or '')
+        if (not identifier or identifier in identifiers or not row.get('capturedAt')
+                or not row.get('sourceUrl') or not re.fullmatch('[a-f0-9]{64}', row.get('sourceSha256', ''))):
+            raise ValueError('BIGWEB partial row is duplicated or lacks source evidence')
+        identifiers.add(identifier)
+    return data
+
+
+def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None,
+          bigweb_partial=None, shops_snapshot=None):
     input_dir = Path(input_dir or ROOT); output_dir = Path(output_dir or input_dir)
     at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     load = lambda name, default=None: read(name, input_dir, default)
-    compare = load('cardrush_hareruya_compare.json.gz'); extra = load('japan_shops_extra.json.gz')
+    compare = load('cardrush_hareruya_compare.json.gz')
+    extra = read(str(shops_snapshot)) if shops_snapshot else load('japan_shops_extra.json.gz')
+    if len({s['id'] for s in extra['stores']}) != len(extra['stores']):
+        raise ValueError('Duplicate Japanese shop identity')
     hr = load('hareruya_prices_light.json.gz'); cr = load('cardrush_buylist_raw.json.gz'); matched = load('cardrush_buylist_matched.json.gz')
     catalog = load('hareruya_opportunity_catalog.json.gz'); ck = load('data.json.gz'); fx = load('hareruya_ck_fx.json')
     recent_ck = load('hareruya_ck_retail.json.gz', {'meta': {}, 'cards': []})
     bigweb = read(str(bigweb_snapshot), default={'meta': {}, 'stores': [], 'items': []}) if bigweb_snapshot else {'meta': {}, 'stores': [], 'items': []}
     if bigweb['items'] and not (bigweb.get('meta', {}).get('completedAt') and (bigweb['meta'].get('complete') is True or bigweb['meta'].get('coverage') == 'completePublicDirectory')):
         raise ValueError('BIGWEB publication requires an explicitly completed directory snapshot')
+    if bigweb_partial:
+        if bigweb_snapshot: raise ValueError('Choose one BIGWEB complete or partial snapshot')
+        bigweb = validated_partial(bigweb_partial)
     progress = read(str(bigweb_progress), default={}) if bigweb_progress else {}
+    quarantine = set()
+    if progress.get('publishedSnapshotId') and progress.get('publishedSnapshotId') == bigweb.get('meta', {}).get('snapshotId'):
+        quarantine = {str(x) for x in progress.get('quarantineProductIds', [])}
     records = list(raw_records(hr, cr, matched, compare, catalog, extra))
     path = Path(catalog_path or input_dir / '.cache/hareruya-scryfall/default.jsonl.gz')
     if bigweb['items']:
@@ -390,10 +417,12 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             if r.get('name') and r.get('nameJa'): aliases[name_key(r['name'])].add(name_key(r['nameJa']))
         index, unique = bigweb_indexes(read_cards(path), aliases) if path.exists() else ({}, {})
         for source in bigweb['items']:
+            if str(source.get('sourceProductId') or source.get('id')) in quarantine: continue
             if not positive_price(source.get('buyJpy')): continue
             row = normalize({**source, 'store': 'bigweb_online'})
             row = normalize(resolve_bigweb(row, index, unique))
             row['identityResolved'] = row['matchStatus'] == 'verified'; records.append(row)
+        del index, unique, aliases
     needed = {r.get('scryfallId') for r in records if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
     references = identity_references(ck['cards'], path, needed)
     cn_indexes = chinese_name_index(ck['cards'])
@@ -500,19 +529,27 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         {'id': 'hareruya', 'name': '晴屋', 'status': 'partial', 'coverageStatus': 'partial', 'catalogItems': len(hr['items']), 'coverage': '已采集公开目录的全部正价；含历史报价，轮换更新未完成', 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt'), 'exclusions': {'nonPositivePrice': len(hr['items']) - sum(r['store'] == 'hareruya' for r in records)}},
         {'id': 'cardrush', 'name': 'Card Rush', 'status': 'ok', 'coverageStatus': 'snapshotComplete', 'catalogItems': len(cr['items']), 'coverage': '公开清单全部正价；未核对版本也保留展示', 'url': 'https://cardrush.media/mtg/buying_prices', 'capturedAt': cr['meta'].get('collectedAt'), 'exclusions': {'nonPositivePrice': len(cr['items']) - sum(r['store'] == 'cardrush' for r in records)}},
         *[dict(x) for x in extra['stores']], *[dict(x) for x in bigweb.get('stores', [])],
-        {'id': 'dorasuta', 'name': '龙星 Dragon Star', 'status': 'unavailable', 'coverageStatus': 'unavailable', 'coverage': '接口返回 HTTP 403，尚未接入', 'url': 'https://buy.dorasuta.jp/mtg/product-list', 'rows': 0},
     ]
-    if progress or bigweb_snapshot:
+    if not any(s['id'] == 'dorasuta' for s in sources):
+        sources.append({'id': 'dorasuta', 'name': '龙星 Dragon Star', 'status': 'unavailable', 'coverageStatus': 'unavailable', 'coverage': '接口返回 HTTP 403，尚未接入', 'url': 'https://buy.dorasuta.jp/mtg/product-list', 'rows': 0})
+    if progress or bigweb_snapshot or bigweb_partial:
         bw = next((x for x in sources if x['id'] == 'bigweb_online'), None)
         if bw is None:
-            bw = {'id': 'bigweb_online', 'name': 'BIGWEB', 'status': 'collecting', 'coverageStatus': 'collecting', 'coverage': '公开在线回收目录，完整快照采集完成后发布', 'url': 'https://www.bigweb.co.jp/ja/purchase/mtg'}; sources.append(bw)
+            bw = {'id': 'bigweb_online', 'name': 'BIGWEB', 'status': 'collecting', 'coverageStatus': 'collecting', 'coverage': '公开在线回收目录，已核实记录分批发布', 'url': 'https://www.bigweb.co.jp/ja/purchase/mtg'}; sources.append(bw)
         bw['progress'] = progress
         if bigweb['items']:
             bm = bigweb.get('meta', {})
             bw['coverageStatus'] = 'snapshotComplete' if bm.get('complete') is True or bm.get('coverage') == 'completePublicDirectory' else 'partial'
             bw['snapshotId'] = bm.get('snapshotId'); bw['completedAt'] = bm.get('completedAt')
-            bw['catalogItems'] = bm.get('totalCatalogItems', len(bigweb['items']))
-            bw['exclusions'] = {'nonPositivePrice': sum(not positive_price(r.get('buyJpy')) for r in bigweb['items'])}
+            bw['catalogItems'] = bm.get('totalCatalogItems', bm.get('reportedItems', len(bigweb['items'])))
+            bw['exclusions'] = dict(bm.get('exclusions') or {'nonPositivePrice': sum(not positive_price(r.get('buyJpy')) for r in bigweb['items'])})
+            if quarantine: bw['exclusions']['refreshQuarantined'] = len(quarantine)
+            if bigweb_partial:
+                bw.update(status='partial', coverageStatus='partial', coverage='已核实的公开回收报价；全目录扫描及缺口核对仍在进行',
+                          capturedAt=bm.get('capturedAt') or bm.get('generatedAt'),
+                          catalogCoverage={k: bm.get(k) for k in ('reportedItems', 'observedItems', 'scanFinished', 'duplicateItems', 'conflictingItems', 'missingItems')})
+                if bm.get('scanFinished'):
+                    bw['coverage'] = '已扫描所有初始公开分页；计数、重复与冲突核对结果另列，不代表全目录完整'
     all_quotes = defaultdict(list)
     for card in rows:
         for q in card['quotes']: all_quotes[q['store']].append(q)
@@ -531,6 +568,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             'scope': 'All positive source quotes displayed; spreads require exact printing, same language/finish, card product and NM on both sides.',
             'retailSources': ['ck', 'hareruya'], 'buySources': ['ck'] + [s['id'] for s in sources if s['displayQuotes']]}
     meta.update(bigwebSnapshotId=bigweb.get('meta', {}).get('snapshotId'), bigwebCompletedAt=bigweb.get('meta', {}).get('completedAt'))
+    meta.update(bigwebCoverage=bigweb.get('meta', {}).get('coverage'), bigwebComplete=bool(bigweb.get('meta', {}).get('complete') is True or bigweb.get('meta', {}).get('coverage') == 'completePublicDirectory'))
     meta.update(identityNameMismatchesExcluded=identity_mismatches, sourceCnCorrected=cn_corrected, sourceCnOmitted=cn_omitted)
     shards = []
     for source in sources:
@@ -563,6 +601,9 @@ if __name__ == '__main__':
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--bigweb-snapshot', type=Path)
     parser.add_argument('--bigweb-progress', type=Path)
+    parser.add_argument('--bigweb-partial', type=Path)
+    parser.add_argument('--shops-snapshot', type=Path)
     parser.add_argument('--catalog', type=Path)
     args = parser.parse_args()
-    build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog)
+    build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog,
+          args.bigweb_partial, args.shops_snapshot)

@@ -655,5 +655,342 @@ class NormalizationTests(unittest.TestCase):
                 self.assertEqual((row['condition'], row['finish'], row['foil']), ('unknown', 'unknown', None))
 
 
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.api = PartitionAPI()
+
+    def run_capture(self, max_pages=100, force_new=False, **kwargs):
+        collector = bigweb.CoverageCollector(self.root, max_pages=max_pages, min_interval=0,
+                                             fetch=self.api, sleep=lambda seconds: None, **kwargs)
+        try:
+            return collector.run(force_new)
+        finally:
+            collector.close()
+
+    def export(self):
+        return json.loads(gzip.decompress((self.root / 'bigweb-partial.json.gz').read_bytes()))
+
+    def test_scan_finished_is_separate_from_source_complete_and_sealed_not_added(self):
+        report = self.run_capture()
+        self.assertTrue(report['scanFinished'])
+        self.assertFalse(report['complete'])
+        self.assertFalse(report['sourceComplete'])
+        self.assertNotIn('completedAt', report)
+        self.assertEqual((report['reportedItems'], report['observedItems'], report['missingItems']), (5, 5, 0))
+        self.assertEqual((report['duplicateItems'], report['conflictingItems']), (0, 0))
+        payload = self.export()
+        self.assertEqual(payload['meta']['coverage'], 'verifiedPartialDirectory')
+        self.assertTrue(payload['meta']['rowsValidated'])
+        self.assertEqual(payload['meta']['categoryCounts'], {'card': 4, 'sealed': 1})
+        self.assertEqual(len(payload['items']), 5)
+        self.assertFalse((self.root / 'bigweb-complete.json.gz').exists())
+        self.assertTrue(all(parse_qs(urlparse(url).query)['sortBy'] == ['id'] for url in self.api.calls))
+        first = next(row for row in payload['items'] if row['id'] == '1')
+        self.assertEqual(first['sourceProductId'], '1')
+        self.assertTrue(first['capturedAt'])
+        self.assertEqual(first['quantityMeaning'], 'buyQuota')
+        collector = bigweb.CoverageCollector(self.root)
+        try:
+            page_row = collector.db.execute("SELECT * FROM coverage_pages WHERE source_type='mixed' AND page=1 AND purpose='scan'").fetchone()
+            raw = gzip.decompress(page_row['body_gzip'])
+            self.assertEqual(first['sourceSha256'], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(page_row['sha256'], first['sourceSha256'])
+        finally:
+            collector.close()
+
+    def test_short_page_is_a_gap_and_later_pages_are_still_scanned(self):
+        def short(query, raw):
+            body = json.loads(raw)
+            if query['is_box'] == ['0'] and query['page'] == ['1']:
+                body['items'] = body['items'][:-1]
+            return bigweb.encoded(body)
+        self.api.hook = short
+        result = self.run_capture()
+        self.assertTrue(result['scanFinished'])
+        self.assertEqual((result['observedItems'], result['missingItems']), (4, 1))
+        self.assertGreater(result['issues']['rowCountGap'], 0)
+        self.assertIn('4', {row['id'] for row in self.export()['items']})
+        self.assertTrue(any('is_box=0&page=3' in url for url in self.api.calls))
+
+    def test_single_page_59_reported_58_returned_is_honest_partial(self):
+        rows = [product(i) for i in range(1, 60)]
+        def fake(url, timeout):
+            query = parse_qs(urlparse(url).query)
+            raw = page(rows if query['is_box'] == ['0'] else [], 1, per_page=100)
+            body = json.loads(raw)
+            if query['is_box'] == ['0']: body['items'].pop()
+            return bigweb.encoded(body)
+        self.api = fake
+        result = self.run_capture()
+        self.assertTrue(result['scanFinished'])
+        self.assertEqual((result['reportedItems'], result['observedItems'], result['missingItems']), (59, 58, 1))
+        self.assertEqual(result['publishedItems'], 58)
+        self.assertFalse(result['sourceComplete'])
+        self.assertFalse((self.root / 'bigweb-complete.json.gz').exists())
+
+    def test_resume_keeps_pending_scan_even_when_force_new_is_requested(self):
+        first = self.run_capture(max_pages=2)
+        self.assertFalse(first['scanFinished'])
+        self.assertEqual(first['requestsThisRun'], 2)
+        self.assertEqual(first['observedItems'], 3)
+        second = self.run_capture(force_new=True)
+        self.assertEqual(first['snapshotId'], second['snapshotId'])
+        self.assertTrue(second['scanFinished'])
+        self.assertEqual(len(self.api.calls), 6)  # four scan pages plus two root rechecks
+        self.assertEqual(len(self.export()['items']), 5)
+
+    def test_identical_duplicates_are_deduplicated_and_conflicts_are_quarantined(self):
+        for conflicting in (False, True):
+            with self.subTest(conflicting=conflicting), tempfile.TemporaryDirectory() as directory:
+                api = PartitionAPI()
+                def duplicate(query, raw):
+                    body = json.loads(raw)
+                    if query['is_box'] == ['0'] and query['page'] == ['2']:
+                        body['items'][0] = dict(api.rows[1], price=1500 if conflicting else 1000)
+                    return bigweb.encoded(body)
+                api.hook = duplicate
+                collector = bigweb.CoverageCollector(directory, min_interval=0, fetch=api)
+                try:
+                    result = collector.run()
+                    self.assertTrue(result['scanFinished'])
+                    self.assertEqual((result['duplicateItems'], result['duplicateObservations']), (1, 1))
+                    self.assertEqual(result['conflictingItems'], int(conflicting))
+                    data = json.loads(gzip.decompress((Path(directory) / 'bigweb-partial.json.gz').read_bytes()))
+                    ids = [row['id'] for row in data['items']]
+                    self.assertEqual(len(ids), len(set(ids)))
+                    self.assertEqual('2' in ids, not conflicting)
+                    if conflicting:
+                        self.assertEqual(collector.db.execute("SELECT count(DISTINCT signature) FROM coverage_observations WHERE product_id='2'").fetchone()[0], 2)
+                finally:
+                    collector.close()
+
+    def test_invalid_row_does_not_hide_valid_siblings_or_later_pages(self):
+        def invalid(query, raw):
+            body = json.loads(raw)
+            if query['is_box'] == ['0'] and query['page'] == ['2']:
+                body['items'][0]['game_id'] = 2
+            return bigweb.encoded(body)
+        self.api.hook = invalid
+        result = self.run_capture()
+        self.assertTrue(result['scanFinished'])
+        self.assertEqual(result['invalidItems'], 1)
+        ids = {row['id'] for row in self.export()['items']}
+        self.assertNotIn('3', ids)
+        self.assertTrue({'4', '100'} <= ids)
+
+    def test_invalid_observation_of_existing_id_also_quarantines_the_id(self):
+        def invalid(query, raw):
+            body = json.loads(raw)
+            if query['is_box'] == ['0'] and query['page'] == ['2']:
+                body['items'][0].update(id=2, game_id=2)
+            return bigweb.encoded(body)
+        self.api.hook = invalid
+        result = self.run_capture()
+        self.assertEqual(result['conflictingItems'], 1)
+        self.assertNotIn('2', {row['id'] for row in self.export()['items']})
+
+    def test_non_positive_unknown_and_supplies_stay_private_with_counts(self):
+        self.api.rows[0]['price'] = 0
+        self.api.rows[1]['price'] = None
+        self.api.rows[2]['is_supply'] = True
+        result = self.run_capture()
+        self.assertEqual(result['observedItems'], 5)
+        self.assertEqual(result['publishedItems'], 2)
+        self.assertEqual(result['exclusions'], {'nonPositiveOrUnknownPrice': 2, 'supply': 1, 'conflicting': 0})
+        self.assertEqual({row['id'] for row in self.export()['items']}, {'4', '100'})
+
+    def test_strict_snapshots_and_progress_are_untouched(self):
+        old = b'previous strict bytes'
+        (self.root / 'bigweb-complete.json.gz').write_bytes(old)
+        (self.root / 'bigweb-progress.json').write_text('original strict progress')
+        strict = bigweb.Collector(self.root, max_pages=1, min_interval=0, fetch=FakeAPI(), partition_catalog=False)
+        try:
+            first = strict.run()
+            with strict.db:
+                strict.db.execute("UPDATE snapshots SET status='rejected' WHERE id=?", (first['snapshotId'],))
+            before = [tuple(row) for row in strict.db.execute('SELECT * FROM snapshots')]
+        finally:
+            strict.close()
+        prior_progress = (self.root / 'bigweb-progress.json').read_bytes()
+        self.run_capture()
+        check = bigweb.CoverageCollector(self.root)
+        try:
+            self.assertEqual([tuple(row) for row in check.db.execute('SELECT * FROM snapshots')], before)
+        finally:
+            check.close()
+        self.assertEqual((self.root / 'bigweb-complete.json.gz').read_bytes(), old)
+        self.assertEqual((self.root / 'bigweb-progress.json').read_bytes(), prior_progress)
+
+    def test_network_error_stops_batch_but_exports_valid_rows_and_can_resume(self):
+        def blocked(query, raw):
+            if query['is_box'] == ['1']:
+                raise HTTPError('https://api.bigweb.co.jp/products', 403, 'denied', {}, None)
+            return raw
+        self.api.hook = blocked
+        first = self.run_capture()
+        self.assertFalse(first['scanFinished'])
+        self.assertIn('403', first['error'])
+        self.assertEqual(first['requestsThisRun'], 2)
+        self.assertEqual(first['publishedItems'], 2)
+        self.api.hook = None
+        second = self.run_capture()
+        self.assertEqual(first['snapshotId'], second['snapshotId'])
+        self.assertTrue(second['scanFinished'])
+
+    def test_bad_known_page_is_recorded_and_does_not_prevent_remaining_scan(self):
+        def bad(query, raw):
+            return b'<html>temporary error</html>' if query['is_box'] == ['0'] and query['page'] == ['2'] else raw
+        self.api.hook = bad
+        result = self.run_capture()
+        self.assertTrue(result['scanFinished'])
+        self.assertFalse(result['sourceComplete'])
+        self.assertEqual(result['progress'][0]['failedPages'], 1)
+        self.assertEqual(result['missingItems'], 2)
+        collector = bigweb.CoverageCollector(self.root)
+        try:
+            self.assertIn(b'temporary error', gzip.decompress(collector.db.execute('SELECT body_gzip FROM coverage_failed_attempts').fetchone()[0]))
+        finally:
+            collector.close()
+
+    def test_invalid_root_retries_fresh_and_keeps_failed_evidence(self):
+        self.api.hook = lambda query, raw: b'<html>initial outage</html>'
+        first = self.run_capture()
+        self.assertFalse(first['scanFinished'])
+        self.assertIsNone(first['partialFile'])
+        self.api.hook = None
+        second = self.run_capture()
+        self.assertEqual(first['snapshotId'], second['snapshotId'])
+        self.assertTrue(second['scanFinished'])
+        collector = bigweb.CoverageCollector(self.root)
+        try:
+            self.assertEqual(collector.db.execute('SELECT count(*) FROM coverage_failed_attempts').fetchone()[0], 1)
+        finally:
+            collector.close()
+
+    def test_finished_scan_ttl_previous_partial_and_empty_failed_new_round(self):
+        first = self.run_capture()
+        previous = (self.root / 'bigweb-partial.json.gz').read_bytes()
+        calls = len(self.api.calls)
+        again = self.run_capture()
+        self.assertEqual(first['snapshotId'], again['snapshotId'])
+        self.assertEqual(len(self.api.calls), calls)
+        # Start a new round with no usable first page; last public input survives.
+        self.api.hook = lambda query, raw: b'not JSON'
+        failed = self.run_capture(force_new=True)
+        self.assertTrue(failed['retainedPreviousPartial'])
+        self.assertEqual((self.root / 'bigweb-partial.json.gz').read_bytes(), previous)
+        self.api.hook = None
+        next_round = self.run_capture()
+        self.assertTrue(next_round['scanFinished'])
+        self.assertNotEqual(first['snapshotId'], next_round['snapshotId'])
+        self.assertEqual((self.root / 'bigweb-partial-previous.json.gz').read_bytes(), previous)
+
+    def test_reported_count_changes_do_not_extend_scan_forever(self):
+        def changed(query, raw):
+            body = json.loads(raw)
+            if query['is_box'] == ['0'] and query['page'] != ['1']:
+                body['pagenate']['count'] = 6
+                if query['page'] == ['3']:
+                    body['items'].append(product(101, cardset={'id': 10, 'slip': 'S'}))
+                    body['pagenate']['current'] = 2
+            return bigweb.encoded(body)
+        self.api.hook = changed
+        result = self.run_capture()
+        self.assertTrue(result['scanFinished'])
+        self.assertIn('sourceCountChanged', result['issues'])
+        self.assertLessEqual(len(self.api.calls), 6)
+        self.assertFalse(result['sourceComplete'])
+
+
+    def test_refresh_publishes_candidate_only_until_scan_finished(self):
+        first = self.run_capture()
+        previous = (self.root / 'bigweb-partial.json.gz').read_bytes()
+        self.api.rows[0]['price'] = 1200
+        refreshing = self.run_capture(max_pages=1, force_new=True)
+        self.assertTrue(refreshing['publicationHeldForRefresh'])
+        self.assertEqual(refreshing['publishedSnapshotId'], first['snapshotId'])
+        self.assertEqual(refreshing['publicPublishedItems'], 5)
+        self.assertEqual(refreshing['candidateItems'], 2)
+        self.assertEqual((self.root / 'bigweb-partial.json.gz').read_bytes(), previous)
+        candidate = json.loads(gzip.decompress((self.root / refreshing['candidateFile']).read_bytes()))
+        self.assertEqual(candidate['meta']['snapshotId'], refreshing['snapshotId'])
+        self.assertEqual(candidate['items'][0]['buyJpy'], 1200)
+        finished = self.run_capture()
+        self.assertTrue(finished['scanFinished'])
+        self.assertFalse(finished['retainedPreviousPartial'])
+        self.assertEqual(finished['publishedSnapshotId'], refreshing['snapshotId'])
+        self.assertEqual(len(self.export()['items']), 5)
+        self.assertEqual((self.root / 'bigweb-partial-previous.json.gz').read_bytes(), previous)
+
+    def test_refresh_quarantine_ids_are_available_without_merging_old_quotes(self):
+        first = self.run_capture()
+        def conflict(query, raw):
+            body = json.loads(raw)
+            if query['is_box'] == ['0'] and query['page'] == ['2']:
+                body['items'][0] = dict(self.api.rows[1], price=1500)
+            return bigweb.encoded(body)
+        self.api.hook = conflict
+        refreshing = self.run_capture(max_pages=3, force_new=True)
+        self.assertTrue(refreshing['publicationHeldForRefresh'])
+        self.assertEqual(refreshing['publishedSnapshotId'], first['snapshotId'])
+        self.assertEqual(refreshing['quarantineProductIds'], ['2'])
+        candidate = json.loads(gzip.decompress((self.root / refreshing['candidateFile']).read_bytes()))
+        self.assertNotIn('2', {row['id'] for row in candidate['items']})
+        finished = self.run_capture()
+        self.assertFalse(finished['retainedPreviousPartial'])
+        self.assertNotIn('2', {row['id'] for row in self.export()['items']})
+
+    def test_same_run_all_conflicted_removes_previously_published_quote(self):
+        self.api.rows = [product(1), product(1), product(1, price=2000)]
+        first = self.run_capture(max_pages=2)
+        self.assertEqual(first['publishedItems'], 1)
+        result = self.run_capture()
+        self.assertEqual(result['conflictingItems'], 1)
+        self.assertEqual(result['publicPublishedItems'], 0)
+        self.assertEqual(self.export()['items'], [])
+        self.assertFalse(result['retainedPreviousPartial'])
+
+    def test_per_id_invalid_observation_lookup_uses_covering_index(self):
+        collector = bigweb.CoverageCollector(self.root)
+        try:
+            query = 'EXPLAIN QUERY PLAN SELECT 1 FROM coverage_observations WHERE scan_id=? AND product_id=? AND error IS NOT NULL LIMIT 1'
+            plan = ' '.join(row[3] for row in collector.db.execute(query, ('snapshot', '123')))
+            self.assertIn('USING COVERING INDEX coverage_observations_scan_product_error', plan)
+            self.assertNotIn('SCAN coverage_observations', plan)
+        finally:
+            collector.close()
+
+
+    def test_progress_hash_binds_exact_public_bytes_during_initial_and_refresh_runs(self):
+        partial_path = self.root / 'bigweb-partial.json.gz'
+        first = self.run_capture(max_pages=2)
+        self.assertEqual(first['publishedSnapshotSha256'], hashlib.sha256(partial_path.read_bytes()).hexdigest())
+        saved = json.loads((self.root / 'bigweb-coverage-progress.json').read_text())
+        self.assertEqual(saved['publishedSnapshotSha256'], first['publishedSnapshotSha256'])
+        finished = self.run_capture()
+        finished_hash = hashlib.sha256(partial_path.read_bytes()).hexdigest()
+        self.assertEqual(finished['publishedSnapshotSha256'], finished_hash)
+        self.assertNotEqual(finished_hash, first['publishedSnapshotSha256'])
+        refreshing = self.run_capture(max_pages=1, force_new=True)
+        self.assertTrue(refreshing['retainedPreviousPartial'])
+        self.assertEqual(refreshing['publishedSnapshotSha256'], finished_hash)
+        self.assertEqual(hashlib.sha256(partial_path.read_bytes()).hexdigest(), finished_hash)
+        candidate_hash = hashlib.sha256((self.root / refreshing['candidateFile']).read_bytes()).hexdigest()
+        self.assertNotEqual(refreshing['publishedSnapshotSha256'], candidate_hash)
+
+    def test_finished_legacy_progress_gets_hash_without_network_refetch(self):
+        self.run_capture()
+        progress = self.root / 'bigweb-coverage-progress.json'
+        saved = json.loads(progress.read_text()); saved.pop('publishedSnapshotSha256')
+        progress.write_text(json.dumps(saved))
+        requests = len(self.api.calls)
+        refreshed = self.run_capture()
+        self.assertEqual(len(self.api.calls), requests)
+        self.assertEqual(refreshed['publishedSnapshotSha256'], hashlib.sha256((self.root / 'bigweb-partial.json.gz').read_bytes()).hexdigest())
+
 if __name__ == '__main__':
     unittest.main()

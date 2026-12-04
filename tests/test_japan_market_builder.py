@@ -15,6 +15,48 @@ from collect_japan_shops import parse_bigmagic, resolve
 
 
 class LosslessBuilderTests(unittest.TestCase):
+    def test_partial_bigweb_rows_are_visible_without_claiming_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, value in self.fixture().items(): write(name, value, root)
+            snapshot = {'meta': {'snapshotId': 'partial-1', 'complete': False, 'coverage': 'verifiedPartialDirectory',
+                                'rowsValidated': True, 'capturedAt': '2026-12-04T01:00:00Z', 'reportedItems': 100,
+                                'observedItems': 1, 'scanFinished': False},
+                        'stores': [], 'items': [{'id': 'bw1', 'sourceProductId': 'bw1', 'name': 'Original item',
+                            'buyJpy': 900, 'language': 'EN', 'condition': 'NM', 'finish': 'nonfoil', 'foil': False,
+                            'capturedAt': '2026-12-04T01:00:00Z', 'sourceUrl': 'https://www.bigweb.co.jp/ja/products/bw1',
+                            'sourceSha256': 'a' * 64}]}
+            path = root / 'partial.json.gz'; write(path.name, snapshot, root)
+            with contextlib.redirect_stdout(io.StringIO()): result = build(root, root / 'out', bigweb_partial=path)
+            store = next(s for s in result['stores'] if s['id'] == 'bigweb_online')
+            self.assertEqual(store['displayQuotes'], 1)
+            self.assertEqual(store['coverageStatus'], 'partial')
+            self.assertFalse(result['meta']['bigwebComplete'])
+            self.assertIsNone(result['meta']['bigwebCompletedAt'])
+            self.assertEqual(store['catalogCoverage']['reportedItems'], 100)
+            self.assertEqual(store['catalogItems'], 100)
+            progress = root / 'progress.json'
+            write(progress.name, {'retainedPreviousPartial': False, 'publishedSnapshotId': 'partial-1',
+                                  'quarantineProductIds': ['bw1']}, root)
+            with contextlib.redirect_stdout(io.StringIO()):
+                refreshed = build(root, root / 'refresh', bigweb_partial=path, bigweb_progress=progress)
+            retained_store = next(s for s in refreshed['stores'] if s['id'] == 'bigweb_online')
+            self.assertEqual(retained_store['displayQuotes'], 0)
+            self.assertEqual(retained_store['exclusions']['refreshQuarantined'], 1)
+            write(progress.name, {'retainedPreviousPartial': True, 'publishedSnapshotId': 'different-round',
+                                  'quarantineProductIds': ['bw1']}, root)
+            with contextlib.redirect_stdout(io.StringIO()):
+                unrelated = build(root, root / 'unrelated', bigweb_partial=path, bigweb_progress=progress)
+            self.assertEqual(next(s for s in unrelated['stores'] if s['id'] == 'bigweb_online')['displayQuotes'], 1)
+            with self.assertRaisesRegex(ValueError, 'completed directory snapshot'):
+                build(root, root / 'rejected', bigweb_snapshot=path)
+            snapshot['items'].append(dict(snapshot['items'][0])); write(path.name, snapshot, root)
+            with self.assertRaisesRegex(ValueError, 'duplicated or lacks source evidence'):
+                build(root, root / 'duplicate', bigweb_partial=path)
+            snapshot['items'] = snapshot['items'][:1]; snapshot['items'][0].pop('sourceSha256'); write(path.name, snapshot, root)
+            with self.assertRaisesRegex(ValueError, 'source evidence'):
+                build(root, root / 'unproven', bigweb_partial=path)
+
     def fixture(self):
         return {
             'hareruya_prices_light.json.gz': {'meta': {'jpyCny': 0.05}, 'items': [

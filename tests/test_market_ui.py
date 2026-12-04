@@ -150,6 +150,13 @@ context.sources([{...failed,cardQuotes:300,completedAt:'2026-12-04T00:00:00Z',pr
 assert.match(nodes.sources.innerHTML,/上次完整快照保留/);
 assert.match(nodes.sources.innerHTML,/<strong>300<\/strong>/);
 assert.doesNotMatch(nodes.sources.innerHTML,/采集中/);
+context.sources([{id:'bigweb_online',name:'BIGWEB',cardQuotes:1900,status:'partial',coverageStatus:'partial',catalogCoverage:{observedItems:2000,reportedItems:110058,scanFinished:false}}],'card');
+assert.match(nodes.sources.innerHTML,/部分已发布 · 继续采集/);
+assert.match(nodes.sources.innerHTML,/2,000 项 · 来源报告 110,058 项（含密封）/);
+assert.doesNotMatch(nodes.sources.innerHTML,/完整公开目录/);
+context.sources([{id:'bigmagic_namba',name:'BIGMAGIC なんば',cardQuotes:0,coverageStatus:'officialEmpty'}],'card');
+assert.match(nodes.sources.innerHTML,/官方暂未刊登报价/);
+assert.match(nodes.sources.innerHTML,/<strong>0<\/strong>/);
 
 """
         result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
