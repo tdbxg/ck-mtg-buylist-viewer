@@ -1,4 +1,27 @@
-const PAGE_SIZE = 60;
+const VIEW_KEY = "mtg-japan-display-v1";
+const PAGE_SIZES = [60, 120, 240];
+function readViewPreferences() {
+  try {
+    const value = JSON.parse(localStorage.getItem(VIEW_KEY) || "{}");
+    return { pageSize: PAGE_SIZES.includes(Number(value?.pageSize)) ? Number(value.pageSize) : 60, density: value?.density === "comfortable" ? "comfortable" : "compact" };
+  } catch { return { pageSize: 60, density: "compact" }; }
+}
+function saveViewPreferences() {
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ pageSize: state.pageSize, density: state.density })); } catch { /* Browsing remains available when storage is disabled. */ }
+}
+function finishInfo(row) {
+  const explicit = String(row.finish || "").trim().toLowerCase();
+  const tags = (String(row.variation || "").replace(/《[^》]*》/g, "").match(/【[^】]*】/g) || []).join(" ");
+  const special = /surge|textured|galaxy|confetti|fracture|double[ -]?rainbow|ripple|halo|oil[ -]?slick|gilded|サージ|テクスチャ|ギャラクシー|コンフェッティ|フラクチャー|ダブルレインボウ|リップル|ハロー|オイルスリック|箔押し|特殊/i;
+  if (explicit === "special" || special.test(explicit) || ((!explicit || explicit === "foil") && special.test(tags))) return { kind: "special", label: "◆ 特殊工艺", title: "原数据明确标注特殊工艺，具体版本请核对源商品页" };
+  if (["etched", "etched-foil", "foil-etched"].includes(explicit) || ((!explicit || explicit === "foil") && /etched|エッチング|蚀刻|蝕刻/i.test(tags))) return { kind: "etched", label: "✦ 蚀刻闪", title: "原数据明确标注蚀刻闪" };
+  if (explicit === "foil") return { kind: "foil", label: "★ 闪卡", title: "原数据标注 Foil，具体工艺以源商品页为准" };
+  if (!explicit && row.foil === true) return { kind: "foil", label: "★ 闪卡", title: "源数据仅标为闪卡，具体工艺未细分" };
+  if (explicit === "nonfoil" || (!explicit && row.foil === false)) return { kind: "nonfoil", label: "非闪", title: "原数据标为非闪卡" };
+  return { kind: "unknown", label: "闪别未知", title: "来源尚未明确闪别" };
+}
+const viewPreferences = readViewPreferences();
+
 const CART_KEY = "hareruya-mtg-buylist-cart-v1";
 const HISTORY_KEY = "hareruya-mtg-buylist-history-v1";
 const HISTORY_LIMIT = 30;
@@ -15,6 +38,8 @@ const state = {
   buyableOnly: false,
   sort: "buyRatioDesc",
   page: 1,
+  pageSize: viewPreferences.pageSize,
+  density: viewPreferences.density,
   results: [],
   cart: new Map(),
   cartQuery: "",
@@ -45,6 +70,8 @@ const els = {
   resetButton: document.querySelector("#resetButton"),
   resultCount: document.querySelector("#resultCount"),
   pageLine: document.querySelector("#pageLine"),
+  pageSizeSelect: document.querySelector("#pageSizeSelect"),
+  densitySelect: document.querySelector("#densitySelect"),
   prevButton: document.querySelector("#prevButton"),
   nextButton: document.querySelector("#nextButton"),
   cardsGrid: document.querySelector("#cardsGrid"),
@@ -378,7 +405,7 @@ function filterRows() {
     if (state.sort === "setAsc") return versionMarker(a).localeCompare(versionMarker(b));
     return Number(buyPrice(b) || 0) - Number(buyPrice(a) || 0);
   });
-  state.page = Math.min(state.page, Math.max(1, Math.ceil(state.results.length / PAGE_SIZE)));
+  state.page = Math.min(state.page, Math.max(1, Math.ceil(state.results.length / state.pageSize)));
 }
 
 function updateFilterSummary() {
@@ -401,6 +428,11 @@ function renderCard(row) {
   const name = displayedName(row);
   const japaneseName = displayedJapaneseName(row);
   const stale = !isFresh(row);
+  const finish = finishInfo(row);
+  node.dataset.finish = finish.kind;
+  node.querySelector(".finish-badge").textContent = finish.label;
+  node.querySelector(".finish-badge").title = finish.title;
+  node.querySelector(".finish-badge").classList.add(`finish-${finish.kind}`);
   const saleTime = Date.parse(row.saleCapturedAt || "");
   const saleStale = row.retailVerified === false || !Number.isFinite(saleTime) || Date.now() - saleTime > 86400000;
   const saleStatus = row.retailVerified === false ? "售价版本待核实" : row.saleCaptureError ? "售价采集失败，保留上次报价" : salePrice(row, "NM") == null ? "售价待补采，不代表没有售价" : saleStale ? "历史售价，待重新核价" : "24小时内已核对售价";
@@ -408,7 +440,8 @@ function renderCard(row) {
   node.dataset.key = rowKey(row);
   node.querySelector("h2").textContent = name;
   node.querySelector(".badge").textContent = languageLabel(row.language);
-  node.querySelector(".cn").textContent = japaneseName && japaneseName !== name ? japaneseName : `晴屋 ${languageLabel(row.language)}版`;
+  node.querySelector(".cn").textContent = japaneseName && japaneseName !== name ? japaneseName : "";
+  node.querySelector(".cn").hidden = !node.querySelector(".cn").textContent;
   if (row.image) {
     const imageVersion = encodeURIComponent(state.payload?.meta?.generatedAt || "latest");
     image.src = `${row.image}${row.image.includes("?") ? "&" : "?"}v=${imageVersion}`;
@@ -422,21 +455,18 @@ function renderCard(row) {
     imageBox.classList.add("empty");
   }
   node.querySelector(".details").innerHTML = `
-    <div>晴屋版本标记：<strong>${escapeHtml(row.set ? String(row.set).toUpperCase() : "-")}</strong>${row.collectorNumber ? ` #${escapeHtml(row.collectorNumber)}` : ""}</div>
-    <div>晴屋商品 ID：<strong>#${escapeHtml(row.productId)}</strong> ｜ 语言：${escapeHtml(languageLabel(row.language))}</div>
+    <div class="version-line"><strong>${escapeHtml(row.set ? String(row.set).toUpperCase() : "系列未标注")}</strong>${row.collectorNumber ? ` #${escapeHtml(row.collectorNumber)}` : ""} · 晴屋 #${escapeHtml(row.productId)}</div>
     <div>回收核价：${escapeHtml(timeLabel(row.buyCapturedAt || row.capturedAt))}</div>
-    <div class="freshness ${isFresh(row) ? "fresh" : "stale"}">${row.captureError ? "本次核价失败，显示上次价格" : isFresh(row) ? "24小时内已核价" : "历史报价，待重新核价"}${row.foil ? " · 闪卡" : ""}</div>
+    <div class="freshness ${isFresh(row) ? "fresh" : "stale"}">${row.captureError ? "本次核价失败，显示上次价格" : isFresh(row) ? "24小时内已核价" : "历史报价，待重新核价"}</div>
     ${row.saleCapturedAt ? `<div>售价核价：${escapeHtml(timeLabel(row.saleCapturedAt))}</div>` : ""}
     <div>${saleStatus}${row.saleStock?.[row.language]?.NM === 0 ? " · NM 暂无库存" : ""}</div>
   `;
   node.querySelector(".prices").innerHTML = [
     priceBlock("晴屋收购", buyPrice(row), "", stale),
     priceBlock("晴屋售价 NM", salePrice(row, "NM"), "retail", saleStale),
-    priceBlock("晴屋售价 SP", salePrice(row, "SP"), "", saleStale),
-    priceBlock("晴屋售价 MP", salePrice(row, "MP"), "", saleStale),
-    priceBlock("晴屋售价 HP", salePrice(row, "HP"), "", saleStale),
     ratioBlock(row),
   ].join("");
+  node.querySelector(".secondary-prices").innerHTML = ["SP", "MP", "HP"].map((condition) => `<span class="${saleStale ? "stale-price" : ""}" title="晴屋 ${condition} 品相售价（日元）">${condition} <strong>${yen(salePrice(row, condition))}</strong></span>`).join("");
   node.querySelector(".links").innerHTML = `${row.saleUrl ? `<a href="${escapeHtml(row.saleUrl)}" target="_blank" rel="noreferrer">晴屋售价页</a>` : ""}${row.buyUrl ? `<a href="${escapeHtml(row.buyUrl)}" target="_blank" rel="noreferrer">晴屋收购页</a>` : ""}`;
   const cart = state.cart.get(rowKey(row));
   const controls = document.createElement("div");
@@ -449,11 +479,11 @@ function renderCard(row) {
 function render() {
   filterRows();
   const total = state.results.length;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const start = (state.page - 1) * PAGE_SIZE;
-  const rows = state.results.slice(start, start + PAGE_SIZE);
+  const pages = Math.max(1, Math.ceil(total / state.pageSize));
+  const start = (state.page - 1) * state.pageSize;
+  const rows = state.results.slice(start, start + state.pageSize);
   els.resultCount.textContent = total.toLocaleString("zh-CN");
-  els.pageLine.textContent = `${state.page} / ${pages}`;
+  els.pageLine.textContent = `${state.page} / ${pages} · ${total ? start + 1 : 0}–${Math.min(start + state.pageSize, total)}`;
   els.prevButton.disabled = state.page <= 1;
   els.nextButton.disabled = state.page >= pages;
   els.emptyState.hidden = total > 0;
@@ -466,6 +496,20 @@ function render() {
 }
 
 function bindEvents() {
+  els.pageSizeSelect.value = String(state.pageSize);
+  els.densitySelect.value = state.density;
+  document.body.dataset.density = state.density;
+  els.pageSizeSelect.addEventListener("change", () => {
+    state.pageSize = PAGE_SIZES.includes(Number(els.pageSizeSelect.value)) ? Number(els.pageSizeSelect.value) : 60;
+    state.page = 1;
+    saveViewPreferences();
+    render();
+  });
+  els.densitySelect.addEventListener("change", () => {
+    state.density = els.densitySelect.value === "comfortable" ? "comfortable" : "compact";
+    document.body.dataset.density = state.density;
+    saveViewPreferences();
+  });
   const rerender = () => {
     state.page = 1;
     readControls();
@@ -515,7 +559,7 @@ function bindEvents() {
     if (watch) {
       const key = watch.dataset.key;
       state.watched.has(key) ? state.watched.delete(key) : state.watched.add(key);
-      localStorage.setItem(WATCH_KEY, JSON.stringify([...state.watched]));
+      try { localStorage.setItem(WATCH_KEY, JSON.stringify([...state.watched])); } catch { /* Keep this session's watch state usable. */ }
       render();
       return;
     }

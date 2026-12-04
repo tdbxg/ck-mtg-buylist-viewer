@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>晴屋回收价变动 | MTG 价格雷达</title>
-  <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./hareruya-movers.css?v=20261114">
+  <link rel="stylesheet" href="./styles.css?v=20261204-usability-v1">
+  <link rel="stylesheet" href="./hareruya-movers.css?v=20261204-usability-v1">
 </head>
-<body>
+<body data-density="compact">
   <header class="topbar"><div><h1>晴屋回收价变动</h1><p id="rankStatus">正在读取晴屋核价记录…</p></div><a href="./hareruya.html" class="rank-back">晴屋单卡查询 ↗</a></header>
   <nav class="app-tabs" aria-label="页面切换"><a class="tab-link" href="./index.html">CK 单卡查询</a><a class="tab-link" href="./hareruya.html">晴屋日本</a><a class="tab-link active" href="./hareruya-movers.html">晴屋涨跌榜</a><a class="tab-link" href="./opportunities.html">跨店差价</a><a class="tab-link" href="./social.html">总店 X 公告</a></nav>
   <main class="rank-main">
@@ -26,12 +26,16 @@
     <details class="rank-filter-drawer"><summary>更多筛选</summary><div class="rank-filters">
       <label>语言<select id="languageFilter"><option value="">全部语言</option><option value="JP">日文</option><option value="EN">英文</option></select></label>
       <label>系列<select id="setFilter"><option value="">全部系列</option></select></label>
-      <label>闪别<select id="finishFilter"><option value="">全部</option><option value="nonfoil">仅不闪</option><option value="foil">仅闪卡</option></select></label>
+      <label>闪别<select id="finishFilter"><option value="">全部</option><option value="nonfoil">仅不闪</option><option value="foil">仅闪卡</option><option value="etched">仅蚀刻闪</option><option value="special">特殊工艺</option><option value="unknown">闪别未知</option></select></label>
       <label>最低变动（日元）<input id="minDelta" type="number" min="0" step="100" value="0"></label>
       <label>最低涨跌幅（%）<input id="minPct" type="number" min="0" step="1" value="0"></label>
       <label>排序<select id="rankSort"><option value="amount">变动金额</option><option value="percent">涨跌幅</option></select></label>
       <label class="rank-watch-only"><input id="watchedOnly" type="checkbox">仅看关注</label>
     </div></details>
+    <div class="rank-viewbar"><div class="view-options" aria-label="浏览偏好">
+          <label>每榜<select id="pageSizeSelect" aria-label="每榜结果数量"><option value="60">60 条</option><option value="120">120 条</option><option value="240">240 条</option></select></label>
+          <label>布局<select id="densitySelect" aria-label="显示密度"><option value="compact">紧凑</option><option value="comfortable">舒适</option></select></label>
+        </div></div>
     <div class="rank-summary"><span id="comparisonCount">-</span><span id="captureTime">-</span></div>
     <p class="rank-method">晴屋官网统一收价 · 窗口内首次有效报价 → 末次有效报价 · 实际比较时间见每张牌。停收、缺价不计为降价。</p>
     <div class="rank-boards">
@@ -49,6 +53,6 @@
       </section>
     </div>
   </main>
-  <script src="./hareruya-movers.js?v=20261203-cache"></script>
+  <script src="./hareruya-movers.js?v=20261204-usability-v1"></script>
 </body>
 </html>

@@ -12,6 +12,46 @@
       (/^\d{4}-\d{2}-\d{2}$/.test(q.sourceDocumentDate) && fresh(q.sourceDocumentDate + 'T00:00:00+09:00', hours, now)));
   }
   function productType(row) { return row.productType || 'card'; }
+  function languageCode(value) {
+    const code = String(value ?? '').trim().replace(/_/g, '-').toUpperCase();
+    if (!code || code === 'UNKNOWN' || code === 'UND') return 'unknown';
+    return {JA: 'JP', 'ZH-HANS': 'ZH-CN', 'ZH-HANT': 'ZH-TW', ZHS: 'ZH-CN', ZHT: 'ZH-TW', OTHER: 'other'}[code] || code;
+  }
+  function saleQuantity(row) {
+    // Buy-side quantity is a buylist quota, never retail stock. Missing,
+    // malformed and negative source values must remain unknown, not zero.
+    const value = row.sale?.quantity;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  function stockState(row) {
+    const quantity = saleQuantity(row);
+    return quantity == null ? 'unknown' : quantity > 0 ? 'in_stock' : 'out_of_stock';
+  }
+  const JAPAN_STORES = ['hareruya', 'cardrush', 'bigmagic', 'bigweb_online', 'toretoku', 'dorasuta', 'dorasuta_otaroad_mtg'];
+  function matchesStock(row, selected = 'all', minimum = 0, japaneseStores = JAPAN_STORES) {
+    const quantity = saleQuantity(row), state = stockState(row);
+    const threshold = Math.max(0, Math.floor(Number(minimum) || 0));
+    if (threshold > 0 && (quantity == null || quantity < threshold)) return false;
+    if (selected === 'in_stock') return state === 'in_stock';
+    if (selected === 'ck_in_stock') return state === 'in_stock' && row.sale?.store === 'ck';
+    if (selected === 'japan_in_stock') return state === 'in_stock' && typeof row.sale?.store === 'string' && Boolean(row.sale.store) && row.sale.store !== 'ck'
+      && japaneseStores.some(store => (typeof store === 'string' ? store : store?.id) === row.sale.store);
+    if (selected === 'out_of_stock' || selected === 'unknown') return state === selected;
+    return selected === 'all' || !selected;
+  }
+  function matchesOpportunityFilters(row, filters = {}, japaneseStores = JAPAN_STORES) {
+    if (!matchesStock(row, filters.stockFilter || 'all', filters.minStock, japaneseStores)) return false;
+    if (filters.language && languageCode(row.sale?.language ?? row.language) !== languageCode(filters.language)) return false;
+    const minimum = Math.max(0, Number(filters.minPercent) || 0);
+    if (!Number.isFinite(row.calculation?.percent) || row.calculation.percent < minimum) return false;
+    const maximum = filters.maxCost == null || filters.maxCost === '' ? null : Number(filters.maxCost);
+    return maximum == null || (Number.isFinite(maximum) && row.calculation.cost <= maximum);
+  }
+  function displayPreferences(value = {}) {
+    const size = Number(value?.pageSize);
+    return {pageSize: [60, 120, 240].includes(size) ? size : 60,
+      density: value?.density === 'comfortable' ? 'comfortable' : 'compact'};
+  }
   function eligibleOpportunity(row) {
     const sale = row.sale, buy = row.buy;
     return Boolean(sale && buy && productType(row) === 'card' && productType(sale) === 'card' && productType(buy) === 'card'
@@ -26,6 +66,9 @@
     const fees = Number(settings.feeCny) / Number(meta.jpyCny) + cost * Number(settings.taxPercent) / 100;
     const net = receive - cost - fees;
     const reasons = [...(row.reasons || [])];
+    const stock = stockState(row);
+    const stockReason = stock === 'unknown' ? '库存待确认' : stock === 'out_of_stock' ? '当前缺货' : '';
+    if (stockReason && !reasons.includes(stockReason)) reasons.push(stockReason);
     for (const [title, q] of [['售价', row.sale], ['回收价', row.buy]]) {
       if (!quoteFresh(q, q.store === 'ck' ? 6 : 24, now) && !reasons.includes(title + '需重新核价')) reasons.push(title + '需重新核价');
     }
@@ -99,7 +142,7 @@
       },
     };
   }
-  const core = {fresh, quoteFresh, finishOf, productType, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
+  const core = {fresh, quoteFresh, finishOf, productType, languageCode, saleQuantity, stockState, matchesStock, matchesOpportunityFilters, displayPreferences, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
   if (typeof module !== 'undefined') module.exports = core;
   if (typeof window !== 'undefined') window.MarketCore = core;
 })();

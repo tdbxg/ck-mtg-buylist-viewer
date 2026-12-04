@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>晴屋日本价格 | MTG 单卡价格雷达</title>
-  <link rel="stylesheet" href="./styles.css?v=20260801-hareruyamtg-refresh">
-  <link rel="stylesheet" href="./hareruya.css?v=20261202-ui-v4">
+  <link rel="stylesheet" href="./styles.css?v=20261204-usability-v1">
+  <link rel="stylesheet" href="./hareruya.css?v=20261204-usability-v1">
 </head>
-<body>
+<body data-density="compact">
   <header class="topbar">
     <div>
       <h1>晴屋日本价格</h1>
@@ -74,7 +74,7 @@
         <label><input id="watchedOnly" type="checkbox"> 仅看关注</label>
       </div>
 
-      <details class="filter-drawer" open>
+      <details class="filter-drawer">
         <summary><span>系列与版本筛选</span><small id="filterSummary">默认筛选</small></summary>
         <div class="drawer-body hareruya-advanced-grid">
           <div class="field">
@@ -90,7 +90,7 @@
       </details>
     </aside>
 
-    <details class="cart-panel collapsible-panel" open aria-label="Hareruya buylist cart">
+    <details class="cart-panel collapsible-panel" aria-label="Hareruya buylist cart">
       <summary class="panel-summary">
         <div>
           <h2>晴屋回收车</h2>
@@ -137,7 +137,11 @@
     <section class="results">
       <div class="resultbar">
         <div><strong id="resultCount">0</strong><span>条结果</span></div>
-        <div class="pager"><button id="prevButton" type="button" aria-label="上一页">‹</button><span id="pageLine">1 / 1</span><button id="nextButton" type="button" aria-label="下一页">›</button></div>
+        <div class="view-options" aria-label="浏览偏好">
+          <label>每页<select id="pageSizeSelect" aria-label="每页结果数量"><option value="60">60 条</option><option value="120">120 条</option><option value="240">240 条</option></select></label>
+          <label>布局<select id="densitySelect" aria-label="显示密度"><option value="compact">紧凑</option><option value="comfortable">舒适</option></select></label>
+        </div>
+        <div class="pager"><button id="prevButton" type="button" aria-label="上一页">‹</button><span id="pageLine" aria-live="polite">1 / 1</span><button id="nextButton" type="button" aria-label="下一页">›</button></div>
       </div>
       <div id="fullDataHint" class="full-data-hint" hidden>
         <span id="fullDataHintText"></span>
@@ -152,15 +156,16 @@
     <article class="card hareruya-card">
       <div class="thumb"><img loading="lazy" alt=""></div>
       <div class="card-main">
-        <div class="name-row"><h2></h2><span class="badge"></span></div>
+        <div class="name-row"><h2></h2><div class="card-badges"><span class="finish-badge"></span><span class="badge"></span></div></div>
         <p class="cn"></p>
         <div class="details"></div>
         <div class="prices"></div>
+        <div class="secondary-prices" aria-label="其他品相售价"></div>
         <div class="links"></div>
       </div>
     </article>
   </template>
-  <script src="./japan-cache.js?v=20261203-cache"></script>
-  <script src="./hareruya.js?v=20261204-retail"></script>
+  <script src="./japan-cache.js?v=20261204-usability-v1"></script>
+  <script src="./hareruya.js?v=20261204-usability-v1"></script>
 </body>
 </html>
