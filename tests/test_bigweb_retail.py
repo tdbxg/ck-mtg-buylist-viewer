@@ -40,6 +40,112 @@ class BigwebRetailTests(unittest.TestCase):
     def normalize(self, row, url=None):
         return retail.normalize(row, AT, 'a' * 64, url or retail.page_url(4, 1))[0]
 
+    def full_inventory(self):
+        inventory={}
+        for cid in retail.ALL_PARTITIONS:
+            grade,label,_=retail.CONDITION_LABELS.get(cid, ('', 'サイン' if cid==13 else '\r\n', 'unknown'))
+            inventory[cid]=[product(cid*10+1,condition_id=cid,card_condition={'id':cid,'name':grade,'web':label})]
+        inventory[4].extend([product(42),product(43)])
+        inventory[0].append(product(2,condition_id=0,is_box=True,card_condition={'id':0,'name':'','web':'\r\n'}))
+        return inventory
+
+    def test_all_condition_migration_preserves_checkpoint_and_closes_global_counts(self):
+        inventory=self.full_inventory();calls=[]
+        def fetch(url):
+            q=parse_qs(urlparse(url).query);page=int(q['page'][0])
+            cid=json.loads(q['condition'][0])[0] if 'condition' in q else None
+            calls.append((cid,page))
+            rows=inventory[cid] if cid is not None else [r for part in inventory.values() for r in part]
+            return response(rows[(page-1)*2:page*2],page=page,total=len(rows))
+        with tempfile.TemporaryDirectory() as directory:
+            first=retail.Collector(directory,max_pages=1,fetch=fetch,min_interval=0,timestamp=lambda:AT)
+            first.run();round_id=first.round_id
+            page_hash=first.db.execute("SELECT sha256 FROM pages WHERE page=1 AND purpose='scan'").fetchone()[0]
+            first.db.close()
+            expanded=retail.Collector(directory,max_pages=2,all_conditions=True,fetch=fetch,min_interval=0,timestamp=lambda:'2026-12-05T00:10:00+00:00')
+            expanded.run()
+            self.assertEqual(expanded.round_id,round_id)
+            self.assertEqual(expanded.db.execute('SELECT next_page FROM partitions WHERE condition_id=4').fetchone()[0],3)
+            self.assertEqual(expanded.db.execute("SELECT sha256 FROM pages WHERE condition_id=4 AND page=1 AND purpose='scan'").fetchone()[0],page_hash)
+            expanded.db.close()
+            self.assertEqual(calls,[(4,1),(None,1),(4,2)])
+            final=retail.Collector(directory,max_pages=100,fetch=fetch,min_interval=0,timestamp=lambda:AT)
+            final.run();final.db.close()
+            payload=json.loads(gzip.decompress((Path(directory)/'bigweb-retail.json.gz').read_bytes()))
+            self.assertTrue(payload['meta']['complete'])
+            self.assertTrue(payload['meta']['allOfficialConditions'])
+            self.assertEqual(payload['meta']['scopeConditionIds'],list(retail.ALL_PARTITIONS))
+            self.assertEqual(payload['meta']['unpartitionedReportedItems'],0)
+            self.assertEqual(payload['meta']['exclusions'],{'notSingleCard':1})
+            self.assertEqual(payload['meta']['sourceReportedItems'],sum(map(len,inventory.values())))
+            rows={r['sourceProductId']:r for r in payload['items']}
+            self.assertEqual(rows['21']['condition'],'PLD')
+            self.assertEqual(rows['31']['condition'],'HPLD')
+            self.assertEqual((rows['6611']['condition'],rows['6611']['finish']),('NM','etched'))
+            self.assertIsNone(rows['6611']['foil'])
+            self.assertEqual((rows['131']['condition'],rows['131']['finish']),('SIGNED','unknown'))
+            self.assertEqual(rows['1']['condition'],'unknown')
+            self.assertEqual(rows['41']['capturedAt'],AT)
+
+    def test_finished_nm_round_expands_without_restarting_old_pages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def original(url):
+                cid=json.loads(parse_qs(urlparse(url).query)['condition'][0])[0]
+                return response([product(cid,condition_id=cid)])
+            first=retail.Collector(directory,fetch=original,min_interval=0,timestamp=lambda:AT)
+            first.run();identifier=first.round_id;first.db.close()
+            later=retail.Collector(directory,all_conditions=True,timestamp=lambda:AT)
+            self.assertEqual(later.choose_round(),identifier)
+            self.assertEqual(later.db.execute('SELECT next_page FROM partitions WHERE condition_id=4').fetchone()[0],2)
+            self.assertEqual(later.db.execute('SELECT count(*) FROM partitions').fetchone()[0],len(retail.ALL_PARTITIONS))
+            self.assertEqual(later.db.execute('SELECT status FROM rounds').fetchone()[0],'pending')
+            self.assertFalse(any(r[0] for r in later.db.execute('SELECT rechecked FROM partitions')))
+            later.db.close()
+
+    def test_unknown_condition_gap_and_count_drift_finish_partial_not_pending(self):
+        for drifting in (False,True):
+            with self.subTest(drifting=drifting),tempfile.TemporaryDirectory() as directory:
+                checks=[]
+                def fetch(url):
+                    q=parse_qs(urlparse(url).query)
+                    if 'condition' not in q:
+                        checks.append(url)
+                        return response([],total=(1 if not drifting or len(checks)==2 else 0))
+                    return response([])
+                collector=retail.Collector(directory,all_conditions=True,max_pages=100,fetch=fetch,min_interval=0,timestamp=lambda:AT)
+                result=collector.run();collector.db.close()
+                self.assertEqual(result['status'],'finished')
+                payload=json.loads(gzip.decompress((Path(directory)/'bigweb-retail.json.gz').read_bytes()))
+                self.assertFalse(payload['meta']['complete'])
+                self.assertEqual(payload['meta']['unpartitionedReportedItems'],1)
+                codes={r['code'] for r in result['issues']}
+                self.assertIn('conditionPartitionTotalMismatch',codes)
+                if drifting:self.assertIn('unfilteredDirectoryCountChanged',codes)
+
+    def test_repeated_same_page_failures_become_visible_block_and_need_explicit_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls=[]
+            def broken(url): calls.append(url);raise retail.CaptureError('invalid source body')
+            for _ in range(3):
+                c=retail.Collector(directory,fetch=broken,min_interval=0,timestamp=lambda:AT)
+                result=c.run();c.db.close()
+            self.assertEqual(result['status'],'blocked')
+            c=retail.Collector(directory,fetch=broken,min_interval=0,timestamp=lambda:AT)
+            c.run();c.db.close();self.assertEqual(len(calls),3)
+            good=retail.Collector(directory,max_pages=1,resume_blocked=True,fetch=lambda _:response([product(1)]),min_interval=0,timestamp=lambda:AT)
+            result=good.run();good.db.close()
+            self.assertEqual(result['status'],'pending');self.assertEqual(result['pageFailures'],[])
+
+    def test_backward_page_boundary_and_invalid_markers_cannot_claim_complete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            c=retail.Collector(directory,timestamp=lambda:AT)
+            c.round_id=c.choose_round()
+            c.accept(4,1,response([product(10),product(20)],total=4),AT)
+            c.accept(4,2,response([product(15),product(30)],page=2,total=4),AT)
+            self.assertIn('crossPageOrderChanged',[x['code'] for x in c.progress()['issues']]);c.db.close()
+        bad=json.loads(response([product(1)],total=1));bad['pagenate']['nextPage']=True
+        with self.assertRaises(retail.InconsistentSnapshot):retail.parse_page(json.dumps(bad).encode(),4,1,AT)
+
     def test_explicit_retail_mode_price_and_stock_not_cart_or_buy_quota(self):
         row = self.normalize(product())
         self.assertEqual((row['saleJpy'], row['quantity']), (100, 3))

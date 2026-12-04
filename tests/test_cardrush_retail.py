@@ -5,6 +5,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -31,6 +32,10 @@ def unpriced_item(pid):
     title = f'(FOIL)({pid:04d})稲妻/Lightning Bolt《英語》【TST】'
     return (f'<div class="item_data" data-product-id="{pid}"><a class="item_data_link" href="https://www.cardrush-mtg.jp/product/{pid}">'
             f'<span class="goods_name">{title}</span><div class="item_info"><p class="stock">在庫数 1枚</p></div></a></div>').encode()
+
+
+def all_listing(ids, total=None, page=1, changes=None):
+    return listing(ids, total, page, changes).replace(b' checked value="1"', b' value="1"').replace(b'?available=1&amp;page=', b'?page=')
 
 
 def snapshot(folder):
@@ -207,6 +212,78 @@ class CardRushRetailTests(unittest.TestCase):
             self.assertIn('inconsistent', result['error'])
             db = cr.database(Path(temp) / 'cardrush-retail.sqlite3'); after = cr.read_state(db, 'scan'); db.close()
             self.assertEqual(after, scan)
+
+    def test_full_scope_promotion_archives_seed_and_default_stays_full(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cr.collect(temp, fetcher=lambda u: POLICY if u == cr.CONDITION_URL else listing([9002]), sleeper=lambda _: None)
+            original = snapshot(temp)['items'][0]; calls = []
+            def full(url):
+                calls.append(url)
+                return all_listing(range(1, 101), total=101, changes={1: {'stock': '在庫なし'}}) if url == cr.ORIGIN + '/product-list' else all_listing([101], total=101, page=2)
+            cr.collect(temp, all_products=True, promote_to_full=True, max_pages=1, fetcher=full, sleeper=lambda _: None)
+            first = snapshot(temp); old = next(r for r in first['items'] if r['sourceProductId'] == '9002')
+            self.assertEqual(first['meta']['scope'], 'allPublicProducts'); self.assertTrue(old['failed'])
+            for key in ['saleJpy', 'quantity', 'capturedAt', 'sourceSha256']: self.assertEqual(old[key], original[key])
+            self.assertEqual(first['meta']['retainedPreviousItems'], 1)
+            archived = json.loads(gzip.decompress((Path(temp) / 'cardrush-in-stock-seed.json.gz').read_bytes()))
+            self.assertEqual(archived['items'], [original])
+            db = cr.database(Path(temp) / 'cardrush-retail.sqlite3')
+            self.assertEqual(db.execute('select count(*) from in_stock_pages_archive').fetchone()[0], 1)
+            self.assertEqual(cr.read_state(db, 'previousInStockScan')['scope'], 'inStockPublicDirectory'); db.close()
+            cr.collect(temp, fetcher=full, sleeper=lambda _: None)
+            self.assertEqual(calls, [cr.ORIGIN + '/product-list', cr.ORIGIN + '/product-list?page=2'])
+            final = snapshot(temp); self.assertTrue(final['meta']['complete'])
+            self.assertEqual(len({r['sourceProductId'] for r in final['items']}), len(final['items']))
+            sold = next(r for r in final['items'] if r['sourceProductId'] == '1')
+            self.assertEqual((sold['quantity'], sold['stockStatus']), (0, 'out_of_stock'))
+            gone = next(r for r in final['items'] if r['sourceProductId'] == '9002'); self.assertIsNone(gone['quantity'])
+
+    def test_requested_promotion_finishes_stock_cursor_before_full_page_one(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cr.collect(temp, max_pages=1, fetcher=lambda u: POLICY if u == cr.CONDITION_URL else listing(range(1, 101), total=101), sleeper=lambda _: None)
+            calls = []
+            def fetch(url):
+                calls.append(url)
+                return listing([101], total=101, page=2) if 'available=1' in url else all_listing([1])
+            cr.collect(temp, all_products=True, promote_to_full=True, max_pages=1, fetcher=fetch, sleeper=lambda _: None)
+            self.assertEqual(calls, [cr.START + '&page=2'])
+            self.assertEqual(snapshot(temp)['meta']['scope'], 'inStockPublicDirectory')
+            cr.collect(temp, max_pages=1, fetcher=fetch, sleeper=lambda _: None)
+            self.assertEqual(calls[-1], cr.ORIGIN + '/product-list')
+            self.assertEqual(snapshot(temp)['meta']['scope'], 'allPublicProducts')
+
+    def test_scope_change_without_explicit_promotion_does_not_fetch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cr.collect(temp, fetcher=lambda u: POLICY if u == cr.CONDITION_URL else listing([1]), sleeper=lambda _: None)
+            result = cr.collect(temp, all_products=True, fetcher=lambda _: self.fail('Unapproved scope transition'), sleeper=lambda _: None)
+            self.assertEqual(result['status'], 'retained'); self.assertEqual(result['scope'], 'inStockPublicDirectory')
+
+    def test_streaming_failure_keeps_last_published_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cr.collect(temp, fetcher=lambda u: POLICY if u == cr.CONDITION_URL else listing([1, 2]), sleeper=lambda _: None)
+            out = Path(temp); target = out / 'cardrush-retail.json.gz'; before = target.read_bytes(); db = cr.database(out / 'cardrush-retail.sqlite3'); real = cr.json_text
+            def broken(value):
+                if isinstance(value, dict) and value.get('sourceProductId') == '2': raise ValueError('synthetic interrupted serialization')
+                return real(value)
+            with patch.object(cr, 'json_text', side_effect=broken):
+                with self.assertRaises(ValueError): cr.write_snapshot(db, out, 'partial')
+            db.close(); self.assertEqual(target.read_bytes(), before)
+            self.assertFalse((out / 'cardrush-retail.json.gz.tmp').exists())
+
+    def test_reused_transport_preserves_gzip_bounds_and_final_host_validation(self):
+        class Transport:
+            last_url = cr.START
+            last_headers = {'Content-Encoding': 'gzip'}
+            def __call__(self, url): return gzip.compress(listing([1]))
+        transport = Transport()
+        self.assertEqual(cr.fetch_html(cr.START, transport), listing([1]))
+        transport.last_headers = {'Content-Encoding': 'br'}
+        with self.assertRaises(ValueError): cr.fetch_html(cr.START, transport)
+        transport.last_headers = {'Content-Encoding': 'gzip'}; transport.last_url = 'https://other.example/'
+        with self.assertRaises(ValueError): cr.fetch_html(cr.START, transport)
+        transport.last_url = cr.START
+        with patch.object(cr, 'MAX_BYTES', 30):
+            with self.assertRaises(ValueError): cr.fetch_html(cr.START, transport)
 
     def test_completed_refresh_marks_disappeared_stock_unknown_not_zero(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -16,6 +16,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import time
 import unicodedata
@@ -73,13 +74,18 @@ def official_url(url, listing=False):
     return url
 
 
-def fetch_html(url):
+def fetch_html(url, transport=None):
     official_url(url)
-    with urlopen(Request(url, headers={'User-Agent': 'MTG-Price-Viewer/1.0', 'Accept': 'text/html', 'Accept-Encoding': 'gzip'}), timeout=40) as response:
-        official_url(response.geturl())
-        if response.status != 200: raise ValueError(f'HTTP {response.status}')
-        raw = response.read(MAX_BYTES + 1)
-        encoding = response.headers.get('Content-Encoding', '').lower()
+    if transport is not None:
+        raw = transport(url)
+        official_url(transport.last_url)
+        encoding = transport.last_headers.get('Content-Encoding', '').lower()
+    else:
+        with urlopen(Request(url, headers={'User-Agent': 'MTG-Price-Viewer/1.0', 'Accept': 'text/html', 'Accept-Encoding': 'gzip'}), timeout=40) as response:
+            official_url(response.geturl())
+            if response.status != 200: raise ValueError(f'HTTP {response.status}')
+            raw = response.read(MAX_BYTES + 1)
+            encoding = response.headers.get('Content-Encoding', '').lower()
     if len(raw) > MAX_BYTES: raise ValueError('Compressed source page exceeds bounded size')
     if encoding == 'gzip':
         with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream: raw = stream.read(MAX_BYTES + 1)
@@ -266,7 +272,7 @@ def upgrade_saved_identities(db):
     """Apply parser corrections to original titles without refreshing quotes."""
     if read_state(db, 'parserRevision') == PARSER_REVISION: return
     with db:
-        for pid, raw in db.execute('SELECT id,payload FROM products').fetchall():
+        for pid, raw in db.execute('SELECT id,payload FROM products'):
             row = json.loads(raw)
             historical_policy = {'sha256': row['conditionPolicySha256']} if row.get('conditionPolicySha256') else None
             row.update(parse_title(row['rawName'], historical_policy))
@@ -304,32 +310,89 @@ def recover_legacy_parser_checkpoint(db, scan):
 
 def write_snapshot(db, output, status, error=None):
     scan = read_state(db, 'scan', {})
-    rows = [json.loads(p[0]) for p in db.execute('SELECT payload FROM products ORDER BY id')]
-    if error:
-        rows = [{**r, 'failed': True, 'refreshError': error} for r in rows]
+    count = db.execute('SELECT COUNT(*) FROM products').fetchone()[0]
     coverage = 'completePublicDirectory' if scan.get('complete') else 'partial'
     at = utcnow(); progress = {'scope': scan.get('scope', 'inStockPublicDirectory'), 'pagesCompleted': scan.get('pages', 0),
         'advertisedProducts': scan.get('firstTotal'), 'lastAdvertisedProducts': scan.get('lastTotal'), 'nextUrl': scan.get('nextUrl'),
         'uniqueObservedProducts': db.execute('SELECT COUNT(*) FROM seen').fetchone()[0], 'duplicateProducts': scan.get('duplicates', 0),
+        'retainedPreviousItems': db.execute('SELECT COUNT(*) FROM products WHERE seen_run!=?', (scan.get('runId', ''),)).fetchone()[0],
         'excludedProducts': scan.get('exclusions', {}), 'traversalComplete': bool(scan.get('traversalComplete')),
-        'scanStartedAt': scan.get('startedAt'), 'scanCompletedAt': scan.get('completedAt')}
+        'scanStartedAt': scan.get('startedAt'), 'scanCompletedAt': scan.get('completedAt'),
+        'transport': read_state(db, 'transportLastRun')}
     payload = {'meta': {'schemaVersion': 1, 'kind': 'retail', 'generatedAt': at, 'rowsValidated': True,
-                       'coverage': coverage, 'rows': len(rows), 'complete': bool(scan.get('complete')), **progress},
-               'stores': [{'id': STORE, 'name': 'Card Rush', 'url': START, 'status': status,
-                           'capturedAt': scan.get('lastSuccessAt'), 'error': error, 'coverage': coverage, **progress}], 'items': rows}
-    if rows:
-        atomic_json(output / 'cardrush-retail.json.gz', payload)
-        if not error: atomic_json(output / 'cardrush-retail.last-success.json.gz', payload)
-    receipt = {'status': status, 'error': error, 'checkedAt': at, 'rows': len(rows), 'snapshotAvailable': bool(rows), **progress,
+                       'coverage': coverage, 'rows': count, 'complete': bool(scan.get('complete')), **progress},
+               'stores': [{'id': STORE, 'name': 'Card Rush', 'url': ORIGIN + '/product-list' if scan.get('scope') == 'allPublicProducts' else START, 'status': status,
+                           'capturedAt': scan.get('lastSuccessAt'), 'error': error, 'coverage': coverage, **progress}]}
+    if count:
+        target = output / 'cardrush-retail.json.gz'; pending = target.with_name(target.name + '.tmp')
+        try:
+            with gzip.open(pending, 'wt', encoding='utf-8', compresslevel=6) as stream:
+                stream.write('{"meta":' + json_text(payload['meta']) + ',"stores":' + json_text(payload['stores']) + ',"items":[')
+                first = True
+                for (raw,) in db.execute('SELECT payload FROM products ORDER BY id'):
+                    row = json.loads(raw)
+                    if error: row.update(failed=True, refreshError=error)
+                    if not first: stream.write(',')
+                    stream.write(json_text(row)); first = False
+                stream.write(']}')
+            pending.replace(target)
+            if not error:
+                last = output / 'cardrush-retail.last-success.json.gz'; temporary = last.with_name(last.name + '.tmp')
+                try: shutil.copyfile(target, temporary); temporary.replace(last)
+                finally: temporary.unlink(missing_ok=True)
+        finally: pending.unlink(missing_ok=True)
+    receipt = {'status': status, 'error': error, 'checkedAt': at, 'rows': count, 'snapshotAvailable': bool(count), **progress,
                'blockedUntil': scan.get('blockedUntil')}
     atomic_json(output / 'cardrush-retail-status.json', receipt)
     return receipt
 
 
+def promote_full_scope(db, output, scan):
+    """Archive the finished stock-only pass and seed an independent full pass."""
+    if scan.get('scope') != 'inStockPublicDirectory' or not scan.get('traversalComplete'):
+        raise ValueError('Full-scope promotion requires a traversed in-stock directory')
+    write_snapshot(db, output, 'ok' if scan.get('complete') else 'partial')
+    archive = output / 'cardrush-in-stock-seed.json.gz'
+    source = output / 'cardrush-retail.json.gz'
+    backup_sha = None
+    if source.exists():
+        pending = archive.with_name(archive.name + '.tmp')
+        try: shutil.copyfile(source, pending); pending.replace(archive)
+        finally: pending.unlink(missing_ok=True)
+        h = hashlib.sha256()
+        with archive.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''): h.update(chunk)
+        backup_sha = h.hexdigest()
+    previous = {**scan, 'seedSnapshotFile': archive.name if backup_sha else None,
+                'seedSnapshotSha256': backup_sha, 'archivedAt': utcnow()}
+    new = {'runId': uuid.uuid4().hex, 'scope': 'allPublicProducts', 'startedAt': utcnow(),
+           'nextUrl': ORIGIN + '/product-list', 'pages': 0, 'duplicates': 0, 'exclusions': {},
+           'complete': False, 'traversalComplete': False, 'seededFromInStockRun': scan['runId']}
+    with db:
+        db.execute('CREATE TABLE IF NOT EXISTS in_stock_pages_archive AS SELECT * FROM pages WHERE 0')
+        db.execute('DELETE FROM in_stock_pages_archive')
+        db.execute('INSERT INTO in_stock_pages_archive SELECT * FROM pages')
+        put_state(db, 'previousInStockScan', previous)
+        for pid, raw in db.execute('SELECT id,payload FROM products'):
+            row = json.loads(raw)
+            row.update(failed=True, retainedPrevious=True,
+                       retainedReason='Seeded from previous in-stock directory; original price, stock and time retained pending full-scope revalidation')
+            db.execute('UPDATE products SET payload=? WHERE id=?', (json_text(row), pid))
+        db.execute('DELETE FROM seen'); db.execute('DELETE FROM pages')
+        put_state(db, 'preferredScope', 'allPublicProducts'); put_state(db, 'scan', new)
+    return new
+
+
 def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_hours=1,
-            all_products=False, fetcher=None, sleeper=time.sleep, clock=time.monotonic):
+            all_products=False, promote_to_full=False, fetcher=None, sleeper=time.sleep, clock=time.monotonic):
     output = Path(output_dir); output.mkdir(parents=True, exist_ok=True)
-    fetcher = fetcher or fetch_html; start_url = ORIGIN + '/product-list' if all_products else START
+    transport = None
+    if fetcher is None:
+        from retail_http import PersistentHTTPFetch
+        transport = PersistentHTTPFetch(max_response=MAX_BYTES, timeout=40, min_interval=max(1, min_interval),
+            headers={'User-Agent': 'MTG-Price-Viewer/1.0', 'Accept': 'text/html', 'Accept-Encoding': 'gzip'})
+        fetcher = lambda url: fetch_html(url, transport)
+    start_url = ORIGIN + '/product-list' if all_products else START
     scope = 'allPublicProducts' if all_products else 'inStockPublicDirectory'
     started = clock(); last_request = None; pages_this_call = 0
     with (output / 'cardrush-retail.lock').open('a') as lock:
@@ -340,6 +403,20 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
             scan = read_state(db, 'scan', {})
             if scan.get('blockedUntil') and stamp(utcnow()) < stamp(scan['blockedUntil']):
                 return write_snapshot(db, output, 'retained', 'Source access cooldown; no request attempted')
+            if promote_to_full:
+                if not all_products: raise ValueError('--promote-to-full requires --all-products')
+                with db: put_state(db, 'preferredScope', 'allPublicProducts')
+            preferred_full = read_state(db, 'preferredScope') == 'allPublicProducts'
+            if scan.get('scope') == 'allPublicProducts': all_products = True
+            elif scan.get('scope') == 'inStockPublicDirectory' and preferred_full:
+                # Finish the already authorized stock pass before changing its
+                # scope. The persisted preference advances the next timer run.
+                if scan.get('traversalComplete'):
+                    scan = promote_full_scope(db, output, scan); all_products = True
+                else: all_products = False
+            elif not scan and preferred_full: all_products = True
+            start_url = ORIGIN + '/product-list' if all_products else START
+            scope = 'allPublicProducts' if all_products else 'inStockPublicDirectory'
             if scan and scan.get('scope') != scope: raise ValueError('Existing checkpoint belongs to a different directory scope; use a separate output directory')
             if scan.get('traversalComplete') and stamp(utcnow()) - stamp(scan['completedAt']) < timedelta(hours=refresh_hours):
                 return write_snapshot(db, output, 'ok' if scan.get('complete') else 'partial')
@@ -352,7 +429,11 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
             def request(url, filename):
                 nonlocal last_request
                 if last_request is not None: sleeper(max(0, max(1, min_interval) - (clock() - last_request)))
-                last_request = clock(); raw = fetcher(url)
+                last_request = clock()
+                try: raw = fetcher(url)
+                finally:
+                    if transport is not None:
+                        with db: put_state(db, 'transportLastRun', transport.stats())
                 if not isinstance(raw, bytes) or len(raw) > MAX_BYTES: raise ValueError('Invalid or oversized source response')
                 captured = utcnow(); atomic(output / filename, raw)
                 atomic_json(output / (filename + '.receipt.json'), {'url': url, 'capturedAt': captured, 'bytes': len(raw), 'sha256': digest(raw)})
@@ -384,7 +465,7 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
                         scan.update(traversalComplete=True, completedAt=captured,
                                     complete=not scan['countsDrifted'] and not scan['duplicates'] and observed == page['total'])
                         # A vanished in-stock listing is unknown, never a measured zero.
-                        for pid, raw_old in db.execute('SELECT id,payload FROM products WHERE seen_run!=?', (scan['runId'],)).fetchall():
+                        for pid, raw_old in db.execute('SELECT id,payload FROM products WHERE seen_run!=?', (scan['runId'],)):
                             old = json.loads(raw_old); old.update(quantity=None, stockStatus='unknown', failed=True,
                                 stockEvidence='Not seen in the completed public in-stock traversal; current availability unknown',
                                 stockObservedAt=captured, refreshError='Not observed in the latest directory traversal')
@@ -404,7 +485,9 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
             message = type(error).__name__ + ': ' + str(error)
             if isinstance(error, HTTPError): error.close()
             return write_snapshot(db, output, 'retained' if db.execute('SELECT COUNT(*) FROM products').fetchone()[0] else 'error', message)
-        finally: db.close()
+        finally:
+            db.close()
+            if transport is not None: transport.close()
 
 
 def main():
@@ -415,6 +498,7 @@ def main():
     parser.add_argument('--min-interval', type=float, default=1)
     parser.add_argument('--refresh-hours', type=float, default=1)
     parser.add_argument('--all-products', action='store_true', help='Scan all SKUs; default prioritizes the official in-stock filter')
+    parser.add_argument('--promote-to-full', action='store_true', help='With --all-products, finish the existing in-stock pass, archive it, then continue the full catalog in this same database. Future runs retain full scope.')
     args = parser.parse_args()
     if args.max_pages < 1 or args.max_seconds < 1 or args.min_interval < 1 or args.refresh_hours <= 0: parser.error('Positive bounds required; min-interval must be at least one second')
     result = collect(**vars(args)); print(json.dumps(result, ensure_ascii=False))

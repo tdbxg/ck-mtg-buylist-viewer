@@ -1,0 +1,123 @@
+"""Read a gzip JSON snapshot without materializing its large items array."""
+import gzip
+import json
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate snapshot JSON key: ' + key)
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError('Non-JSON numeric constant: ' + value)
+
+
+class _Reader:
+    def __init__(self, stream, chunk_size=65536, value_limit=8 * 1024 * 1024):
+        self.stream, self.chunk_size, self.value_limit = stream, chunk_size, value_limit
+        self.buffer, self.pos, self.eof = '', 0, False
+        self.decoder = json.JSONDecoder(object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+
+    def more(self):
+        chunk = self.stream.read(self.chunk_size)
+        self.buffer = self.buffer[self.pos:] + chunk
+        self.pos = 0
+        if len(self.buffer) > self.value_limit:
+            raise ValueError('Oversized snapshot JSON value')
+        if not chunk:
+            self.eof = True
+
+    def peek(self):
+        while True:
+            while self.pos < len(self.buffer) and self.buffer[self.pos] in ' \t\r\n':
+                self.pos += 1
+            if self.pos < len(self.buffer):
+                return self.buffer[self.pos]
+            if self.eof:
+                return ''
+            self.more()
+
+    def take(self, token):
+        if self.peek() != token:
+            raise ValueError('Malformed snapshot JSON: expected ' + token)
+        self.pos += 1
+
+    def value(self):
+        self.peek()
+        while True:
+            try:
+                value, end = self.decoder.raw_decode(self.buffer, self.pos)
+                # A number ending exactly on a chunk boundary may continue.
+                if end == len(self.buffer) or self.buffer[end] not in ',]}: \t\r\n':
+                    if not self.eof:
+                        self.more()
+                        continue
+                    if end != len(self.buffer):
+                        raise ValueError('Invalid snapshot value boundary')
+                self.pos = end
+                return value
+            except json.JSONDecodeError as error:
+                if self.eof:
+                    raise ValueError('Invalid or truncated snapshot JSON') from error
+                self.more()
+
+
+def snapshot_parts(path, *, chunk_size=65536):
+    """Yield metadata fields and individual ``item`` records; validate EOF.
+
+    An ``items_count`` event distinguishes an empty array from a missing array.
+    Consumers must exhaust this generator to validate the complete document.
+    """
+    with gzip.open(path, 'rt', encoding='utf-8') as stream:
+        reader = _Reader(stream, chunk_size=chunk_size)
+        reader.take('{')
+        keys = set()
+        while reader.peek() != '}':
+            key = reader.value()
+            if not isinstance(key, str) or key in keys or key in ('item', 'items_count'):
+                raise ValueError('Invalid or duplicate snapshot field')
+            keys.add(key)
+            reader.take(':')
+            if key == 'items':
+                reader.take('[')
+                count = 0
+                while reader.peek() != ']':
+                    item = reader.value()
+                    if not isinstance(item, dict):
+                        raise ValueError('Snapshot item must be an object')
+                    count += 1
+                    yield 'item', item
+                    if reader.peek() == ']':
+                        break
+                    reader.take(',')
+                    if reader.peek() == ']':
+                        raise ValueError('Trailing comma in snapshot items')
+                reader.take(']')
+                yield 'items_count', count
+            else:
+                yield key, reader.value()
+            if reader.peek() == '}':
+                break
+            reader.take(',')
+            if reader.peek() == '}':
+                raise ValueError('Trailing comma in snapshot object')
+        reader.take('}')
+        if reader.peek():
+            raise ValueError('Unexpected trailing snapshot content')
+        if 'items' not in keys:
+            raise ValueError('Snapshot items array is missing')
+
+
+def snapshot_header(path):
+    """Validate the complete JSON and return only metadata plus row count."""
+    header = {key: value for key, value in snapshot_parts(path) if key != 'item'}
+    meta = header.get('meta')
+    if isinstance(meta, dict) and meta.get('kind') == 'retail':
+        for key in ('rows', 'itemCount'):
+            if key in meta and (type(meta[key]) is not int or meta[key] != header['items_count']):
+                raise ValueError('Retail snapshot declared row count differs from items: ' + key)
+    return header

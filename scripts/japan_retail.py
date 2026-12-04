@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 from urllib.parse import urlsplit
+from stream_snapshot import snapshot_header, snapshot_parts
 
 RETAIL_HOSTS = {
     'cardrush': {'www.cardrush-mtg.jp', 'cardrush-mtg.jp'},
@@ -37,11 +38,10 @@ def load_snapshots(paths):
     rows, stores, seen = [], {}, set()
     grade_objects = {}
     for path in paths or []:
-        raw = Path(path).read_bytes()
-        data = json.loads(gzip.decompress(raw))
+        data = snapshot_header(path)
         meta = data.get('meta', {})
         if (meta.get('kind') != 'retail' or meta.get('rowsValidated') is not True
-                or not valid_time(meta.get('generatedAt')) or not isinstance(data.get('items'), list)
+                or not valid_time(meta.get('generatedAt')) or 'items_count' not in data
                 or not isinstance(data.get('stores'), list)):
             raise ValueError('Retail snapshot requires validated rows and source metadata')
         registered = set()
@@ -51,7 +51,9 @@ def load_snapshots(paths):
                 raise ValueError('Unknown or duplicate retail shop')
             registered.add(sid)
             stores[sid] = {**source, 'snapshotMeta': meta}
-        for item in data['items']:
+        for part, item in snapshot_parts(path):
+            if part != 'item':
+                continue
             row = dict(item); sid = row.get('store'); identifier = str(row.get('sourceProductId') or '')
             price = row.get('saleJpy'); quantity = row.get('quantity')
             url = urlsplit(row.get('sourceUrl') or '')
