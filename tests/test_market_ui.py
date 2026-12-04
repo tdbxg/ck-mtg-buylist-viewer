@@ -133,6 +133,8 @@ context.sources([{id:'cardrush',name:'Card Rush',status:'ok',coverageStatus:'sna
 assert.match(nodes.sources.innerHTML,/暂无密封公开报价/);
 assert.doesNotMatch(nodes.sources.innerHTML,/已纳入完整快照/);
 assert.match(nodes.sources.innerHTML,/<strong>0<\/strong>/);
+context.sources([{id:'dorasuta',name:'Dragon Star',cardQuotes:0,coverageStatus:'blocked',status:'blocked',error:'HTTP 403'}],'card');
+assert.match(nodes.sources.innerHTML,/来源拒绝访问 · 尚未接入/);
 const failed={id:'bigweb_online',name:'BIGWEB',status:'collecting',coverageStatus:'collecting',cardQuotes:0,sealedQuotes:0,progress:{error:'Duplicate source page',snapshotState:'rejected',categories:[
  {productType:'card',totalItems:110058,completedItems:200,totalPages:1101,completedPages:2},
  {productType:'sealed',totalItems:819,completedItems:100,totalPages:9,completedPages:1}

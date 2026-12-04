@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from collect_japan_shops import Capture, collect, discover_bigmagic, parse_bigmagic
+from collect_japan_shops import Capture, collect, discover_bigmagic, index_prints, parse_bigmagic, resolve
 
 
 SCRIPT = '''function labels(x){switch(x){case"akihabara":return"秋葉原店";case"ikebukuro":return"池袋店";default:return x}}
@@ -33,6 +33,36 @@ def page(rows, slug='akihabara', type_id=1, store=10, finish='nonfoil', empty=No
 
 
 class BigmagicCollectionTests(unittest.TestCase):
+    def test_print_index_drops_large_unused_catalog_fields(self):
+        card = {'id': 'one', 'name': 'Card', 'set': 'abc', 'lang': 'en',
+                'collector_number': '123', 'finishes': ['nonfoil'],
+                'image_uris': {'normal': 'https://example.invalid/normal.jpg', 'png': 'unused'},
+                'oracle_text': 'unused rules' * 100000,
+                'prices': {'usd': '100'}, 'legalities': {'modern': 'legal'},
+                'card_faces': [{'oracle_text': 'unused face' * 100000}]}
+        indexed = index_prints([card], {})['abc'][0]
+        self.assertEqual(set(indexed), {'id', 'name', 'set', 'collector_number', 'finishes', 'image_uris', '_names'})
+        self.assertEqual(indexed['image_uris'], {'normal': 'https://example.invalid/normal.jpg'})
+        self.assertLess(len(repr(indexed)), 500)
+
+    def test_compact_print_index_preserves_front_face_and_source_image_fallback(self):
+        card = {'id': 'double', 'name': 'Front // Back', 'printed_name': '表 // 裏',
+                'set': 'abc', 'lang': 'en', 'collector_number': '9', 'finishes': ['nonfoil'],
+                'card_faces': [{'image_uris': {'normal': 'https://example.invalid/front.jpg'}},
+                               {'image_uris': {'normal': 'https://example.invalid/back.jpg'}}]}
+        row = {'name': '', 'nameJa': '表 // 裏', 'rawSet': 'ABC', 'collectorNumber': '9',
+               'foil': False, 'language': 'JP', 'variant': '', 'comment': '',
+               'image': 'https://example.invalid/source.jpg'}
+        index = index_prints([card], {})
+        result = resolve(row, index)
+        self.assertEqual((result['scryfallId'], result['matchStatus']), ('double', 'verified'))
+        self.assertEqual(result['image'], 'https://example.invalid/front.jpg')
+        self.assertEqual(result['sourceImage'], row['image'])
+        self.assertNotIn('card_faces', index['abc'][0])
+        # Keep the existing root-image precedence, including missing normal size.
+        card['image_uris'] = {'small': 'https://example.invalid/small.jpg'}
+        self.assertEqual(resolve(row, index_prints([card], {}))['image'], row['image'])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

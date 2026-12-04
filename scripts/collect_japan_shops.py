@@ -132,7 +132,13 @@ def index_prints(cards, aliases):
             continue
         names = {name_key(card.get('name', ''))} | aliases.get(name_key(card.get('name', '')), set())
         if card.get('printed_name'): names.add(name_key(card['printed_name']))
-        by_set[card['set']].append({**card, '_names': names})
+        images = card.get('image_uris') or (card.get('card_faces') or [{}])[0].get('image_uris') or {}
+        by_set[card['set']].append({
+            'id': card.get('id'), 'name': card.get('name'), 'set': card['set'],
+            'collector_number': card.get('collector_number'),
+            'finishes': card.get('finishes', []),
+            'image_uris': {'normal': images.get('normal')}, '_names': names,
+        })
     return by_set
 
 

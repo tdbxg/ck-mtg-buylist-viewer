@@ -85,6 +85,7 @@
     return Boolean(source.error || source.status === 'retained' || p.error || ['rejected', 'error', 'paused', 'retained'].includes(p.snapshotState) || ['rejected', 'error', 'paused', 'retained'].includes(p.status));
   }
   function coverageName(source) {
+    if (source.coverageStatus === 'blocked' || source.status === 'blocked') return '来源拒绝访问 · 尚未接入';
     if (source.progress?.retainedPreviousPartial) return sourceInterrupted(source) ? '保留上轮 · 刷新待恢复' : '保留上轮 · 正在刷新';
     if (source.catalogCoverage) return sourceInterrupted(source) ? '部分已发布 · 更新待恢复' : source.catalogCoverage.scanFinished ? '分页已扫描 · 完整性未确认' : '部分已发布 · 继续采集';
     if (sourceInterrupted(source)) return source.completedAt || source.progress?.lastSuccess?.completedAt ? '采集待恢复 · 上次完整快照保留' : '采集待恢复';
