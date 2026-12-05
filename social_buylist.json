@@ -1,11 +1,11 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-05T10:47:33+00:00",
-    "lastNewPostAt": "2026-12-05T10:47:33+00:00",
-    "lastSuccessfulAt": "2026-12-05T10:47:33+00:00",
+    "lastCheckedAt": "2026-12-05T19:07:53+00:00",
+    "lastNewPostAt": "2026-12-05T19:07:53+00:00",
+    "lastSuccessfulAt": "2026-12-05T19:07:53+00:00",
     "status": "ok",
-    "newItems": 2,
-    "items": 132,
+    "newItems": 1,
+    "items": 133,
     "accounts": 1,
     "latestPublishedAt": "2026-12-05T10:30:01+00:00",
     "coverage": "publicIndexAndOfficialPosts",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-05T10:47:33+00:00",
+        "checkedAt": "2026-12-05T19:07:53+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -32,6 +32,22 @@
       "text": "【買取情報】\n✨スタンダード買取中！✨\n\n《量子の謎かけ屋》 7,000円買取\n《アガサの魂の大釜》 5,500円買取\n《ベイルマークの大主》 4,000円買取\n《七つの死の種父》 3,500円買取\n\nお持ち込みはスリーブ抜き・仕分けなしでOK👍\n全国の店舗＆ネット買取、どこでも同じ金額で買取ります！ https://t.co/Kf2YS6FKlr",
       "images": [
         "https://pbs.twimg.com/media/HYw0aRxaoAAdCJt.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2129078314681647297",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129078314681647297",
+      "publishedAt": "2026-12-05T05:00:01+00:00",
+      "collectedAt": "2026-12-05T19:07:53+00:00",
+      "text": "【買取情報】\n「1日……」\n\n「たったの1日で終わる買取査定があったら…」\n\nあります‼️\n晴れる屋のネット買取「えらんで買取」なら\n到着してから1⃣日以内に査定結果をお届け✉️💨\n\nえらんで買取の詳細はこちらから→https://t.co/b359mGOyQE https://t.co/5nxViwwgH2",
+      "images": [
+        "https://pbs.twimg.com/media/HYvxtVuakAAGWIA.jpg",
+        "https://pbs.twimg.com/media/HYvxuDQaYAEziSO.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
