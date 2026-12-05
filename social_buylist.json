@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-05T02:15:14+00:00",
-    "lastNewPostAt": "2026-12-05T02:15:14+00:00",
-    "lastSuccessfulAt": "2026-12-05T02:15:14+00:00",
+    "lastCheckedAt": "2026-12-05T10:47:33+00:00",
+    "lastNewPostAt": "2026-12-05T10:47:33+00:00",
+    "lastSuccessfulAt": "2026-12-05T10:47:33+00:00",
     "status": "ok",
-    "newItems": 1,
-    "items": 130,
+    "newItems": 2,
+    "items": 132,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-04T12:30:00+00:00",
+    "latestPublishedAt": "2026-12-05T10:30:01+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-05T02:15:14+00:00",
+        "checkedAt": "2026-12-05T10:47:33+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,36 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2129161363452833943",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129161363452833943",
+      "publishedAt": "2026-12-05T10:30:01+00:00",
+      "collectedAt": "2026-12-05T10:47:33+00:00",
+      "text": "【買取情報】\n✨スタンダード買取中！✨\n\n《量子の謎かけ屋》 7,000円買取\n《アガサの魂の大釜》 5,500円買取\n《ベイルマークの大主》 4,000円買取\n《七つの死の種父》 3,500円買取\n\nお持ち込みはスリーブ抜き・仕分けなしでOK👍\n全国の店舗＆ネット買取、どこでも同じ金額で買取ります！ https://t.co/Kf2YS6FKlr",
+      "images": [
+        "https://pbs.twimg.com/media/HYw0aRxaoAAdCJt.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2129025465981497736",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129025465981497736",
+      "publishedAt": "2026-12-05T01:30:01+00:00",
+      "collectedAt": "2026-12-05T10:47:33+00:00",
+      "text": "【買取情報】\n✨レガシー買取中！✨\n\n《ファイレクシアン・ドレッドノート》 30,000円買取\n《金属細工師》 15,000円買取\n《浅すぎる墓穴》 12,000円買取\n《リシャーダの港》 10,000円買取\n\nスリーブのまま持込OK🙌\n全店同額買取‼️査定中は無料プレイスペースへ✨ https://t.co/8dsXoscEMW",
+      "images": [
+        "https://pbs.twimg.com/media/HYvFY8VbQAAA_gi.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2128829169530253452",
       "account": "hareruya_mtg",
