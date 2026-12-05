@@ -1,11 +1,11 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-04T19:36:11+00:00",
-    "lastNewPostAt": "2026-12-04T19:36:11+00:00",
-    "lastSuccessfulAt": "2026-12-04T19:36:11+00:00",
+    "lastCheckedAt": "2026-12-05T02:15:14+00:00",
+    "lastNewPostAt": "2026-12-05T02:15:14+00:00",
+    "lastSuccessfulAt": "2026-12-05T02:15:14+00:00",
     "status": "ok",
-    "newItems": 3,
-    "items": 129,
+    "newItems": 1,
+    "items": 130,
     "accounts": 1,
     "latestPublishedAt": "2026-12-04T12:30:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-04T19:36:11+00:00",
+        "checkedAt": "2026-12-05T02:15:14+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -32,6 +32,21 @@
       "text": "【買取情報】\n✨『マジック：ザ・ギャザリング  スター・トレック』サージFoil 買取中!!✨\n\n【サージ・Foil】■ショーケース■《ジェイムズ・T・カーク船長》 10,000円買取\n【サージ・Foil】■ショーケース■《データ少佐》 7,000円買取 https://t.co/hl7H9YyAH2",
       "images": [
         "https://pbs.twimg.com/media/HYr25BoaMAAdSoS.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2128814077979795636",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2128814077979795636",
+      "publishedAt": "2026-12-04T11:30:02+00:00",
+      "collectedAt": "2026-12-05T02:15:14+00:00",
+      "text": "【買取情報】\n✨『マジック：ザ・ギャザリング  スター・トレック』シングルカード買取中!!✨\n\n《生ける遺産、ジャッジア・ダックス》 2,500円買取\n《札を仕込むQ》 2,000円買取\n《吸塩鬼》 1,200円買取\n《ビバリー・クラッシャー医師》 900円買取\n\nお持ち込みはスリーブ抜き・仕分けなしでOK👍 https://t.co/F3HgxJTyfO",
+      "images": [
+        "https://pbs.twimg.com/media/HYr2j-GbUAA4PMx.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
