@@ -1,10 +1,10 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-06T08:58:47+00:00",
+    "lastCheckedAt": "2026-12-06T17:59:24+00:00",
     "lastNewPostAt": "2026-12-06T08:58:47+00:00",
-    "lastSuccessfulAt": "2026-12-06T08:58:47+00:00",
+    "lastSuccessfulAt": "2026-12-06T17:59:24+00:00",
     "status": "ok",
-    "newItems": 4,
+    "newItems": 0,
     "items": 137,
     "accounts": 1,
     "latestPublishedAt": "2026-12-06T04:00:01+00:00",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-06T08:58:47+00:00",
+        "checkedAt": "2026-12-06T17:59:24+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
