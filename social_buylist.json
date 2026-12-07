@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-07T08:13:55+00:00",
-    "lastNewPostAt": "2026-12-07T08:13:55+00:00",
-    "lastSuccessfulAt": "2026-12-07T08:13:55+00:00",
+    "lastCheckedAt": "2026-12-07T22:00:14+00:00",
+    "lastNewPostAt": "2026-12-07T22:00:14+00:00",
+    "lastSuccessfulAt": "2026-12-07T22:00:14+00:00",
     "status": "ok",
-    "newItems": 1,
-    "items": 138,
+    "newItems": 3,
+    "items": 141,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-06T04:00:01+00:00",
+    "latestPublishedAt": "2026-12-07T10:30:01+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-07T08:13:55+00:00",
+        "checkedAt": "2026-12-07T22:00:14+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,51 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2129886137061867606",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129886137061867606",
+      "publishedAt": "2026-12-07T10:30:01+00:00",
+      "collectedAt": "2026-12-07T22:00:14+00:00",
+      "text": "【買取情報】\n✨日本語版スタンダード 買取中!!✨\n\n《ソウル・ストーン》 9,000円買取\n《量子の謎かけ屋》 8,000円買取\n《ディープ・スペース・ナイン》 6,000円買取\n《アガサの魂の大釜》 5,500円買取\n\nスリーブのまま持込OK🙌\n全店同額買取‼️査定中は無料プレイスペースへ✨ https://t.co/ojGXAv41hO",
+      "images": [
+        "https://pbs.twimg.com/media/HY6vnd2aQAEeUAs.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2129871037076820003",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129871037076820003",
+      "publishedAt": "2026-12-07T09:30:00+00:00",
+      "collectedAt": "2026-12-07T22:00:14+00:00",
+      "text": "【買取情報】\n✨Foil版Secret Lair買取中!!✨\n\n【Foil】■ボーダーレス■《猿人の指導霊》 14,000円買取\n【Foil】■ボーダーレス■《フェリダーの君主》 9,000円買取\n【Foil】■ボーダーレス■《頭蓋骨絞め》 7,500円買取\n\nスリーブ抜き・仕分け不要で全店同額買取🙌\n査定の待ち時間は大会参加可能‼️ https://t.co/jH3KV47RLh",
+      "images": [
+        "https://pbs.twimg.com/media/HY6rtXGasAADcyA.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2129863508556742746",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129863508556742746",
+      "publishedAt": "2026-12-07T09:00:06+00:00",
+      "collectedAt": "2026-12-07T22:00:14+00:00",
+      "text": "【買取情報】\n✨Secret Lair買取中!!✨\n\n■ボーダーレス■《迷える探求者、梓》 9,000円買取\n■ボーダーレス■《神秘的負荷》 8,000円買取\n■ボーダーレス■《悪魔の教示者》 6,000円買取\n\n面倒なカードの仕分けは不要‼️\nスリーブに入れたままお持ちください💨 https://t.co/n6NAoFCwXo",
+      "images": [
+        "https://pbs.twimg.com/media/HY6rO4EagAAwOlw.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2129425602604409291",
       "account": "hareruya_mtg",
