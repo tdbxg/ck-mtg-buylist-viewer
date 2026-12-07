@@ -1,11 +1,11 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-07T00:18:34+00:00",
-    "lastNewPostAt": "2026-12-06T08:58:47+00:00",
-    "lastSuccessfulAt": "2026-12-07T00:18:34+00:00",
+    "lastCheckedAt": "2026-12-07T08:13:55+00:00",
+    "lastNewPostAt": "2026-12-07T08:13:55+00:00",
+    "lastSuccessfulAt": "2026-12-07T08:13:55+00:00",
     "status": "ok",
-    "newItems": 0,
-    "items": 137,
+    "newItems": 1,
+    "items": 138,
     "accounts": 1,
     "latestPublishedAt": "2026-12-06T04:00:01+00:00",
     "coverage": "publicIndexAndOfficialPosts",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-07T00:18:34+00:00",
+        "checkedAt": "2026-12-07T08:13:55+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -77,6 +77,21 @@
       "text": "【買取情報】\n✨コマンダー買取中！✨\n\n《宝石の洞窟》 9,000円買取\n《久遠なる栄光の笏》 8,000円買取\n《絞り取る徴税人、レヴ》 6,000円買取\n《キャベツ売りの商人》 5,000円買取\n\nスリーブ付きで持込OK🙆‍♀️\n仕分け不要＆全店同額買取です✨\n大会参加のついでにお気軽にお持ち込みを✨ https://t.co/PeL83BqdMS",
       "images": [
         "https://pbs.twimg.com/media/HY0ZY7BaAAA158W.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2129176459969515778",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2129176459969515778",
+      "publishedAt": "2026-12-05T11:30:00+00:00",
+      "collectedAt": "2026-12-07T08:13:55+00:00",
+      "text": "【買取情報】\n✨高額特殊Foil買取中!!✨\n\n【ネオンインク・Foil】■ボーダーレス■《旅するチョコボ》(黄) 300,000円買取\n【シンギュラリティ・Foil】■テキストレス■《スーパーヴォイド、ソセラ》 180,000円買取\n【ロゴ入り版・Foil】■ボーダーレス■《君臨するもの、インドミナス・レックス》 https://t.co/hxx3mjLnYz",
+      "images": [
+        "https://pbs.twimg.com/media/HYw0fKqbQAAmje0.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
