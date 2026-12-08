@@ -46,6 +46,13 @@ jobs:
           PY
 
       - name: Refresh static data
+        # Dedicated archive-only receiver. The public update is unchanged if
+        # these are not configured or optional archive delivery fails.
+        env:
+          CK_NATIVE_CAPTURE_ENABLED: ${{ vars.CK_NATIVE_CAPTURE_ENABLED }}
+          CK_NATIVE_CAPTURE_SSH_KEY: ${{ secrets.CK_NATIVE_CAPTURE_SSH_KEY }}
+          CK_NATIVE_CAPTURE_SSH_KNOWN_HOSTS: ${{ secrets.CK_NATIVE_CAPTURE_SSH_KNOWN_HOSTS }}
+          CK_NATIVE_CAPTURE_SSH_DESTINATION: ${{ secrets.CK_NATIVE_CAPTURE_SSH_DESTINATION }}
         run: python scripts/update_site_data.py
 
       - name: Maintain CK retail to Hareruya EN NM opportunities

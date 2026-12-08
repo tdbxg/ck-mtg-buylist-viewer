@@ -126,32 +126,35 @@ CSV_HEADERS = [
 ]
 
 
+def json_curl_command(url: str, timeout: int = 120) -> list[str]:
+    return [
+        "curl",
+        "-sS",
+        "-L",
+        "--fail",
+        "--retry",
+        "5",
+        "--retry-delay",
+        "2",
+        "--retry-all-errors",
+        "--max-time",
+        str(timeout),
+        "-H",
+        f"User-Agent: {USER_AGENT}",
+        "-H",
+        "Accept: application/json",
+        url,
+    ]
+
+
 def fetch_json(url: str, timeout: int = 120) -> Any:
     result = subprocess.run(
-        [
-            "curl",
-            "-sS",
-            "-L",
-            "--fail",
-            "--retry",
-            "5",
-            "--retry-delay",
-            "2",
-            "--retry-all-errors",
-            "--max-time",
-            str(timeout),
-            "-H",
-            f"User-Agent: {USER_AGENT}",
-            "-H",
-            "Accept: application/json",
-            url,
-        ],
+        json_curl_command(url, timeout),
         check=True,
         capture_output=True,
         text=True,
     )
     return json.loads(result.stdout)
-
 
 def post_json(url: str, payload: dict, timeout: int = 120) -> Any:
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -1402,11 +1405,21 @@ def write_movers(payload: dict, daily_previous: dict, weekly_previous: dict) -> 
 
 
 def main() -> int:
+    if __package__:
+        from .ck_native_capture import consume_config, fetch_singles
+    else:
+        from ck_native_capture import consume_config, fetch_singles
+
+    capture_config = consume_config(ROOT)
     previous = load_previous_payload()
     exact_prints, prev_cn_by_name, prev_skin_cn_by_name = previous_indexes(previous)
     mtgch_by_sid, mtgch_by_name = mtgch_indexes()
 
-    singles = fetch_json(SINGLES_URL)
+    singles = fetch_singles(
+        cfg=capture_config,
+        curl_command=json_curl_command(SINGLES_URL),
+        original_fetch=lambda: fetch_json(SINGLES_URL),
+    )
     sealed = fetch_json(SEALED_URL)
     fx = fetch_json(FX_URL)
 
