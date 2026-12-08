@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-08T07:48:24+00:00",
-    "lastNewPostAt": "2026-12-08T07:48:24+00:00",
-    "lastSuccessfulAt": "2026-12-08T07:48:24+00:00",
+    "lastCheckedAt": "2026-12-08T19:55:46+00:00",
+    "lastNewPostAt": "2026-12-08T19:55:46+00:00",
+    "lastSuccessfulAt": "2026-12-08T19:55:46+00:00",
     "status": "ok",
     "newItems": 3,
-    "items": 144,
+    "items": 147,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-08T03:00:03+00:00",
+    "latestPublishedAt": "2026-12-08T11:45:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-08T07:48:24+00:00",
+        "checkedAt": "2026-12-08T19:55:46+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,51 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2130267396707701234",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130267396707701234",
+      "publishedAt": "2026-12-08T11:45:00+00:00",
+      "collectedAt": "2026-12-08T19:55:46+00:00",
+      "text": "【買取情報】\n✨モダン買取中!!✨\n\n《オセロットの群れ》 6,000円買取\n《否定の力》 6,000円買取\n《オークの弓使い》 5,000円買取\n《ウルザの物語》 4,500円買取\n\nスリーブ抜き・仕分け不要で全店同額買取🙌\n査定の待ち時間は大会参加可能‼️ https://t.co/pSPkI6HO2O",
+      "images": [
+        "https://pbs.twimg.com/media/HZAlisLacAER0am.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2130259846632993106",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130259846632993106",
+      "publishedAt": "2026-12-08T11:15:00+00:00",
+      "collectedAt": "2026-12-08T19:55:46+00:00",
+      "text": "【買取情報】\n✨『マジック：ザ・ギャザリング | スター・トレック』サージFoil 買取中!!✨\n\n【サージ・Foil】■ショーケース■《ジェイムズ・T・カーク船長》 10,000円買取\n【サージ・Foil】■ショーケース■《データ少佐》 6,000円買取\n【サージ・Foil】■ショーケース■《復讐心、カーン》 https://t.co/CicgDkxwvS",
+      "images": [
+        "https://pbs.twimg.com/media/HZAlbQga0AAAsZt.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2130252296856727760",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130252296856727760",
+      "publishedAt": "2026-12-08T10:45:00+00:00",
+      "collectedAt": "2026-12-08T19:55:46+00:00",
+      "text": "【買取情報】\n✨『マジック：ザ・ギャザリング | スター・トレック』シングルカード買取中!!✨\n\n《ジェイムズ・T・カーク船長》 3,500円買取\n《ボーグ・キューブ》 1,200円買取\n《ビバリー・クラッシャー医師》 900円買取\n《科学技官、ミスター・スポック》 800円買取 https://t.co/DeptcyECkd",
+      "images": [
+        "https://pbs.twimg.com/media/HZAlUkxaYAAHNw3.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2130135288693346584",
       "account": "hareruya_mtg",
