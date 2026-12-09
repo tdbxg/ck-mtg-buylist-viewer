@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+from hareruya_titles import title_names
+
 BASE = "https://www.hareruyamtg.com/ja"
 CONDITIONS = ("NM", "SP", "MP", "HP")
 
@@ -79,9 +81,13 @@ def listing_rows(html):
             continue
         if "まとめて買取" in title or amount(price.text()) is None:
             continue
-        pairs = re.findall(r"\u300a([^/\u300b]+)/([^\u300b]+)\u300b", title)
-        name_ja = " // ".join(p[0].strip() for p in pairs) or title
-        name_en = " // ".join(p[1].strip() for p in pairs) or title
+        try:
+            names = title_names(title, language)
+        except ValueError:
+            # Keep the source quote visible, but its conflicting/unparsed title
+            # must not be silently converted into a verified English identity.
+            names = {"name": title, "nameJa": title}
+        name_ja, name_en = names['nameJa'], names['name']
         set_match = re.search(r"\[([^\]]+)\]", title)
         number = re.search(r"\((\d+[a-zA-Z★*\-]*)\)", re.sub(r"《[^》]+》", "", title))
         image = next(block.find_all(lambda n: n.tag == "img"), None)
@@ -126,14 +132,14 @@ def detail_metadata(html, language):
     if title_node is None or table is None:
         raise ValueError("exact product title or language table missing")
     title = title_node.text()
-    pairs = re.findall(r"《([^/》]+)/([^》]+)》", title)
+    names = title_names(title, language)
     series = re.search(r"\[([^\]]+)\]", title)
     collector = re.search(r"\((\d+[a-zA-Z★*\-]*)\)", re.sub(r"《[^》]+》", "", title))
-    if not pairs or not series:
+    if not series:
         raise ValueError("product name or edition missing from official title")
     if any(tag in title for tag in ("【EN】", "【JP】")) and f"【{language}】" not in title:
         raise ValueError("product title language conflicts with requested table")
-    return {"name": " // ".join(p[1].strip() for p in pairs), "nameJa": " // ".join(p[0].strip() for p in pairs),
+    return {**names,
             "set": series[1], "collectorNumber": collector[1] if collector else "",
             "variation": title if f"【{language}】" in title else f"【{language}】{title}",
             "foil": any("foil" in tag.lower() for tag in re.findall(r"【([^】]+)】", re.sub(r"《[^》]+》", "", title))),

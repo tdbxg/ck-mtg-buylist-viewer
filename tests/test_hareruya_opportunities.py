@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from build_hareruya_opportunities import build_feed, hareruya_identity
+from build_hareruya_opportunities import build_feed, hareruya_identity, name_key, count_candidate_identities
 
 AT = "2026-11-15T10:00:00+00:00"
 SID = "11111111-1111-4111-8111-111111111111"
@@ -110,6 +110,136 @@ class OpportunityTests(unittest.TestCase):
         row.update(name="Unrelated Name // Example Card", variation="【EN】(001)《甲/Unrelated Name》//《乙/Example Card》[MH2]")
         self.assertEqual(self.feed()["items"], [])
 
+    def test_ck_printed_alias_does_not_hide_or_invent_treatment(self):
+        from build_hareruya_opportunities import build_catalog, preliminaries
+        self.ids[SID]['flavor_name'] = 'Galaxy Sword'
+        self.ck['cards'][0]['variation'] = '1 - Galaxy Sword - Non-Foil'
+        self.assertEqual(len(self.feed()['items']), 1)
+        catalog = build_catalog(self.h, self.ck, self.fx, self.ids, {}, AT)
+        self.assertEqual(catalog['items'][0]['matchStatus'], 'verified')
+        # Without an official exact record, the preliminary filter stays strict.
+        self.assertEqual(preliminaries(self.h, self.ck, self.fx, AT)[1]['10|EN'], 'identityMismatch')
+        self.ids[SID]['id'] = 'different-print'
+        self.assertEqual(self.feed()['items'], [])
+        self.ids[SID]['id'] = SID
+        for variation in ('1 - Galaxy Sword - Galaxy Foil', '1 - Galaxy Sword - Foil Stamped'):
+            self.ck['cards'][0]['variation'] = variation
+            self.assertEqual(self.feed()['items'], [])
+            self.assertEqual(build_catalog(self.h, self.ck, self.fx, self.ids, {}, AT)['items'][0]['matchStatus'], 'identityMismatch')
+
+    def test_legacy_canonical_name_requires_both_quoted_title_names_on_exact_print(self):
+        row = self.h['items'][0]
+        row.update(variation='【EN】(001)《Reskinned Name》//《甲/Example Card》[MH2]')
+        self.ids[SID]['flavor_name'] = 'Reskinned Name'
+        self.assertEqual(len(self.feed()['items']), 1)
+        row['variation'] = '【EN】(001)《Unrelated Name》//《甲/Example Card》[MH2]'
+        self.assertEqual(self.feed()['items'], [])
+        row['variation'] = '【EN】(001)《Reskinned Name》//《甲/Example Card》[MH2]'
+        self.ids[SID]['set'] = 'mh1'
+        self.assertEqual(self.feed()['items'], [])
+        self.ids[SID]['set'] = 'mh2'
+        row.update(variation='【EN】《Reskinned Name》//《甲/Example Card》[MH2]', collectorNumber='')
+        from build_hareruya_opportunities import resolution_key
+        proof = {resolution_key(row, 'mh2', 'nonfoil'): {'complete': True, 'checkedAt': AT, 'cards': [self.ids[SID]]}}
+        self.assertEqual(hareruya_identity(row, proof, AT)[0], ('mh2', '1', 'nonfoil'))
+        row['variation'] = '【EN】《Unrelated Name》//《甲/Example Card》[MH2]'
+        self.assertIsNone(hareruya_identity(row, proof, AT)[0])
+
+    def test_complete_split_names_match_only_the_exact_print(self):
+        row = self.h["items"][0]
+        self.ids[SID].update(name="Wear // Tear", card_faces=[{"name": "Wear"}, {"name": "Tear"}])
+        self.ck["cards"][0].update(name="Wear // Tear", ckName="Wear // Tear")
+        for title_name in ("Wear+Tear", "Wear ＋ Tear", "Wear // Tear"):
+            with self.subTest(title_name=title_name):
+                row.update(name=title_name, variation=f"【EN】(001)《摩耗+損耗/{title_name}》[MH2]")
+                self.assertEqual(len(self.feed()["items"]), 1)
+                for field, value in (("scryfallSet", "mh1"), ("collectorNumber", "2"), ("foil", True)):
+                    old = self.ck["cards"][0][field]
+                    self.ck["cards"][0][field] = value
+                    self.assertEqual(self.feed()["items"], [])
+                    self.ck["cards"][0][field] = old
+        for title_name in ("Wear+Other", "Tear+Wear", "Wear+", "+Tear", "Wear+Tear+Other"):
+            with self.subTest(invalid_name=title_name):
+                row.update(name=title_name, variation=f"【EN】(001)《甲/{title_name}》[MH2]")
+                self.assertEqual(self.feed()["items"], [])
+        row.update(name="Wear+Tear", variation="【JP】(001)《摩耗+損耗/Wear+Tear》[MH2]")
+        self.assertEqual(self.feed()["items"], [])
+
+    def test_plus_separator_does_not_discard_faces_or_literal_modifiers(self):
+        self.assertEqual(name_key("Wear+Tear"), name_key("Wear // Tear"))
+        self.assertNotEqual(name_key("Wear+Tear"), name_key("WearTear"))
+        self.assertNotEqual(name_key("Wear+"), name_key("Wear"))
+        self.assertNotEqual(name_key("+2 Mace"), name_key("2 Mace"))
+
+    def test_secret_lair_printed_name_keeps_physical_set_and_language(self):
+        row = self.h['items'][0]
+        row.update(name='Rick, Steadfast Leader', set='SLD', collectorNumber='143',
+                   variation='【EN】(143)《Rick, Steadfast Leader》[SLD]')
+        self.ck['cards'][0].update(scryfallSet='sld', collectorNumber='143')
+        self.ids[SID].update(name="Greymond, Avacyn's Stalwart", printed_name='Rick, Steadfast Leader',
+                             set='sld', collector_number='143')
+        self.assertEqual(len(self.feed()['items']), 1)
+        row.update(set='SLP', variation='【EN】(143)《Rick, Steadfast Leader》[SLP]')
+        self.assertEqual(self.feed()['items'], [])
+        row.update(set='SLD', variation='【EN】(143)《Rick, Steadfast Leader》[SLD]')
+        self.ids[SID]['lang'] = 'ja'
+        self.assertEqual(self.feed()['items'], [])
+
+    def test_secret_lair_two_face_canonical_name_needs_complete_four_name_proof(self):
+        from secret_lair_identity import with_secret_lair_aliases
+        canonical = "Casal, Lurkwood Pathfinder // Casal, Pathbreaker Owlbear"
+        printed = "Doric, Nature's Warden // Doric, Owlbear Avenger"
+        source = {'id': 'sld-1241', 'set': 'sld', 'collector_number': '1241', 'lang': 'en',
+                  'oracle_id': 'casal-oracle', 'name': canonical, 'finishes': ['nonfoil'],
+                  'card_faces': [{'name': canonical.split(' // ')[0], 'printed_name': printed.split(' // ')[0]},
+                                 {'name': canonical.split(' // ')[1], 'printed_name': printed.split(' // ')[1]}]}
+        target = {**source, 'id': SID, 'set': 'slx', 'collector_number': '29',
+                  'card_faces': [{'name': name} for name in canonical.split(' // ')]}
+        self.ids[SID] = list(with_secret_lair_aliases([source, target]))[1]
+        self.ck['cards'][0].update(scryfallSet='slx', collectorNumber='29', name=canonical)
+        row = self.h['items'][0]
+        row.update(name=canonical, set='SLX', collectorNumber='029')
+        for title_names in (canonical + ' // ' + printed, printed + ' // ' + canonical):
+            row['variation'] = f'【EN】(029)《{title_names}》[SLX]'
+            self.assertEqual(len(self.feed()['items']), 1)
+        for invalid in (canonical + ' // ' + printed.split(' // ')[0],
+                        canonical + ' // ' + ' // '.join(reversed(printed.split(' // '))),
+                        canonical + ' // ' + printed + ' // Unknown Extra Face'):
+            row['variation'] = f'【EN】(029)《{invalid}》[SLX]'
+            self.assertEqual(self.feed()['items'], [])
+        row['variation'] = f'【EN】(029)《{canonical} // {printed}》[SLX]'
+        self.ids[SID]['set'] = 'sld'
+        self.assertEqual(self.feed()['items'], [])
+
+    def test_secret_lair_nonfoil_is_not_the_special_foil_treatment(self):
+        row = self.h['items'][0]
+        row.update(set='SLD', variation='【EN】(001)《甲/Example Card》[SLD]')
+        self.ck['cards'][0]['scryfallSet'] = 'sld'
+        self.ids[SID].update(set='sld', promo_types=['galaxyfoil'])
+        self.assertEqual(len(self.feed()['items']), 1)
+        row.update(foil=True, variation='【EN】【Foil】(001)《甲/Example Card》[SLD]')
+        self.ck['cards'][0]['foil'] = True
+        self.assertEqual(self.feed()['items'], [])
+        row.update(foil=False, variation='【EN】(001)《甲/Example Card》[SLD]')
+        self.ck['cards'][0]['foil'] = False
+        self.ids[SID]['promo_types'] = ['serialized']
+        self.assertEqual(self.feed()['items'], [])
+
+    def test_embedded_secret_lair_original_print_still_requires_exact_evidence(self):
+        row = self.h['items'][0]
+        row.update(set='SLD', collectorNumber='', variation='【EN】(NCC-382)《甲/Example Card》[SLD]')
+        self.ck['cards'][0].update(scryfallSet='ncc', collectorNumber='382')
+        self.ids[SID].update(set='ncc', collector_number='382')
+        feed = self.feed()
+        self.assertEqual(len(feed['items']), 1)
+        self.assertEqual(feed['catalog']['items'][0]['identityMethod'], 'explicitOriginalSetCollector')
+        self.assertEqual(feed['catalog']['items'][0]['embeddedPrintEvidence']['targetSet'], 'ncc')
+        row['collectorNumber'] = '383'
+        self.assertEqual(self.feed()['items'], [])
+        row['collectorNumber'] = ''
+        row['variation'] = '【EN】(NCC-382)(383)《甲/Example Card》[SLD]'
+        self.assertEqual(self.feed()['items'], [])
+
     def test_ambiguous_ck_print_is_not_resolved_by_cheapest_price(self):
         other = copy.deepcopy(self.ck["cards"][0])
         other["sku"] = "MH2-1-special"
@@ -123,6 +253,45 @@ class OpportunityTests(unittest.TestCase):
         self.h["items"].append(other)
         self.assertEqual(self.feed()["items"], [])
         self.assertEqual(self.feed()["meta"]["excluded"]["ambiguousHareruya"], 2)
+
+    def test_wrong_name_with_embedded_number_does_not_poison_the_real_print(self):
+        row = self.h['items'][0]
+        row.update(productId='111990', name='Swiftfoot Boots', set='NCC', collectorNumber='382',
+                   variation='【EN】(382)《速足のブーツ/Swiftfoot Boots》[NCC]', buy={'EN': 30})
+        self.ck['cards'][0].update(scryfallSet='ncc', collectorNumber='382', name='Swiftfoot Boots',
+                                    conditions={'nm_price': '0.2', 'nm_qty': 1})
+        self.ids[SID].update(set='ncc', collector_number='382', name='Swiftfoot Boots')
+        wrong = {**copy.deepcopy(row), 'productId': '189850', 'name': 'Lightning Greaves',
+                 'set': 'SLD', 'collectorNumber': '', 'buy': {'EN': 500},
+                 'variation': '【EN】(NCC-382)《稲妻のすね当て/Lightning Greaves》[SLD]'}
+        self.h['items'].append(wrong)
+        original = copy.deepcopy(self.h)
+        feed = self.feed()
+        self.assertEqual([r['productId'] for r in feed['items']], ['111990'])
+        catalog = {r['productId']: r for r in feed['catalog']['items']}
+        self.assertEqual(catalog['111990']['matchStatus'], 'verified')
+        self.assertEqual(catalog['189850']['matchStatus'], 'identityMismatch')
+        self.assertEqual(self.h, original)
+
+    def test_true_duplicate_is_not_resolved_by_price_or_freshness(self):
+        other = copy.deepcopy(self.h['items'][0])
+        other.update(productId='11', buy={'EN': 2000}, buyCapturedAt='2026-08-01T00:00:00Z')
+        self.h['items'].append(other)
+        feed = self.feed()
+        self.assertEqual(feed['items'], [])
+        self.assertTrue(all(r['matchStatus'] == 'ambiguousHareruya' for r in feed['catalog']['items']))
+
+    def test_uncertain_print_proof_keeps_duplicate_counts_conservative(self):
+        identity = ('mh2', '1', 'nonfoil')
+        first = self.h['items'][0]
+        second = {**first, 'productId': '11', 'name': 'Other Card',
+                  'variation': '【EN】(001)《甲/Other Card》[MH2]'}
+        parsed = [(first, identity, ''), (second, identity, '')]
+        index = {identity: self.ck['cards']}
+        self.assertEqual(count_candidate_identities(parsed, index, {})[identity], 2)
+        wrong_proof = {SID: {**self.ids[SID], 'id': 'different'}}
+        self.assertEqual(count_candidate_identities(parsed, index, wrong_proof)[identity], 2)
+        self.assertEqual(count_candidate_identities(parsed, index, self.ids)[identity], 1)
 
     def test_an_old_ambiguous_product_does_not_bypass_identity_checks(self):
         other = copy.deepcopy(self.h["items"][0])

@@ -15,10 +15,73 @@ def listing(product, page=1, last=1):
     <a class="page_last" href="/ja/purchase/search?cardset=223&amp;language%5B%5D=2&amp;purchaseFlg=1&amp;sort=price&amp;order=DESC&amp;page={last}">最後</a>'''
 
 
+def series_form(ids=range(1, 105)):
+    return '<select name="cardset">' + ''.join(f'<option value="{i}">Series {i}</option>' for i in ids) + '</select>'
+
+
 class RotationTests(unittest.TestCase):
     def test_series_form_placeholder_without_value_is_ignored(self):
         html = '<select name="cardset"><option value>none</option>' + ''.join(f'<option value="{i}">Series {i}</option>' for i in range(1, 105)) + '</select>'
         self.assertEqual(len(rotation.discover_partitions(html)["partitions"]), 104)
+
+    def test_daily_discovery_preserves_split_cursors_current_position_and_history(self):
+        state = {"version":2, "cursor":1, "partitions":[
+            {"id":"2", "name":"Old Name", "foil":0, "nextPage":5, "completedPasses":9,
+             "completedAt":"2026-12-08T00:00:00Z"},
+            {"id":"2", "name":"Old Name", "foil":1, "nextPage":7},
+            {"id":"999", "name":"Disappeared series", "nextPage":3}],
+            "lastRun":{"rows":70}, "blockedUntil":"2026-12-09T00:00:00Z"}
+        before = deepcopy(state)
+        result = rotation.merge_discovered_partitions(state, series_form(), "2026-12-10T00:00:00Z")
+        self.assertEqual(state, before)
+        self.assertEqual(result["cursor"], 1)
+        for index, part in enumerate(before["partitions"]):
+            for field in ("nextPage", "foil", "completedAt", "completedPasses"):
+                self.assertEqual(result["partitions"][index].get(field), part.get(field))
+        self.assertEqual(result["partitions"][0]["name"], "Series 2")
+        self.assertFalse(result["partitions"][2]["listedInLatestCatalog"])
+        self.assertEqual(sum(p["id"] == "2" for p in result["partitions"]), 2)
+        self.assertEqual(result["lastRun"], before["lastRun"])
+        self.assertEqual(result["blockedUntil"], before["blockedUntil"])
+        self.assertEqual(result["discovery"]["retainedUnlistedSeries"], ["999"])
+        self.assertEqual(len(result["discovery"]["addedSeries"]), 103)
+        self.assertEqual(len(result["discovery"]["sourceSha256"]), 64)
+
+    def test_discovery_due_daily_and_failure_backoff(self):
+        self.assertTrue(rotation.discovery_due({}, "2026-12-10T00:00:00Z"))
+        state = {"discovery":{"lastAttemptAt":"2026-12-09T12:00:00Z", "error":None}}
+        self.assertFalse(rotation.discovery_due(state, "2026-12-10T00:00:00Z"))
+        self.assertTrue(rotation.discovery_due(state, "2026-12-10T12:00:00Z"))
+        state["discovery"]["error"] = "ValueError: incomplete form"
+        self.assertFalse(rotation.discovery_due(state, "2026-12-09T17:59:00Z"))
+        self.assertTrue(rotation.discovery_due(state, "2026-12-09T18:00:00Z"))
+
+    def test_malformed_or_duplicate_discovery_cannot_mutate_old_state(self):
+        state = self.state(); before = deepcopy(state)
+        for html in ['<html>maintenance</html>', series_form([1] * 104)]:
+            with self.assertRaises(ValueError):
+                rotation.merge_discovered_partitions(state, html, "2026-12-10T00:00:00Z")
+            self.assertEqual(state, before)
+
+    def test_coverage_distinguishes_old_passes_current_progress_and_english_scope(self):
+        state = {"partitions":[
+            {"id":"1", "nextPage":1, "completedAt":"2026-12-01T00:00:00Z", "completedPasses":5},
+            {"id":"2", "nextPage":3, "completedAt":"2026-12-09T23:00:00Z"},
+            {"id":"3", "nextPage":7}]}
+        report = rotation.coverage(state, "2026-12-10T00:00:00Z")
+        self.assertFalse(report["complete"]); self.assertEqual(report["languages"], ["EN"])
+        self.assertEqual(report["everCompletedPartitions"], 2)
+        self.assertEqual(report["completedWithin24Hours"], 1)
+        self.assertEqual(report["neverCompletedPartitions"], 1)
+        self.assertEqual(report["pendingContinuationPartitions"], 2)
+
+    def test_catalog_cooldown_prevents_even_the_first_page_request(self):
+        state = self.state(); state["blockedUntil"] = "2026-12-10T06:00:00Z"
+        with patch.object(rotation, "fetch") as fetch:
+            rows, state, report = rotation.capture(state, 90, "2026-12-10T00:00:00Z")
+        fetch.assert_not_called(); self.assertEqual(rows, [])
+        self.assertEqual(report["pagesAttempted"], 0)
+        self.assertFalse(report["coverage"]["complete"])
 
     def state(self):
         return {"version":1, "partitions":[{"id":"223", "name":"Secret Lair Series", "nextPage":1}], "cursor":0}

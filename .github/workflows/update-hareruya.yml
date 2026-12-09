@@ -8,6 +8,11 @@ on:
         default: '240'
         required: true
         type: string
+      identity_only:
+        description: Rebuild identities with fresh CK and official print data, retaining shop quotes
+        default: false
+        required: false
+        type: boolean
   schedule:
     - cron: "11,41 * * * *"
 
@@ -51,21 +56,24 @@ jobs:
           key: hareruya-default-prints-${{ steps.print_archive.outputs.version }}
       - name: Capture public buylist and rotate existing prints
         id: prices
+        if: inputs.identity_only != true
         continue-on-error: true
         env:
           DETAIL_LIMIT: ${{ inputs.detail_limit || '240' }}
         run: python scripts/refresh_hareruya.py --detail-limit "$DETAIL_LIMIT" --workers 3 --retail-limit 12 --catalog-pages 90
       - name: Verify English product identities and sale stock
         id: versions
+        if: inputs.identity_only != true
         continue-on-error: true
         run: python scripts/verify_hareruya_versions.py --limit 80 --workers 2
       - name: Fill missing retail quotes across the complete catalog
         id: retail
+        if: inputs.identity_only != true
         continue-on-error: true
         run: python scripts/refresh_hareruya_retail.py --limit 240 --workers 2 --max-seconds 240
       - name: Collect official public X announcements
         id: social
-        if: always() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11,41 * * * *')
+        if: always() && inputs.identity_only != true && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11,41 * * * *')
         continue-on-error: true
         env:
           FORCE_X: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
@@ -96,7 +104,7 @@ jobs:
         run: python scripts/build_hareruya_frontend_payload.py
       - name: Refresh Card Rush buy list
         id: cardrush
-        if: always()
+        if: always() && inputs.identity_only != true
         continue-on-error: true
         run: |
           python - <<'PY'
@@ -110,12 +118,16 @@ jobs:
           subprocess.run(['python', 'scripts/match_cardrush_buylist.py'], check=True)
           subprocess.run(['python', 'scripts/build_cardrush_hareruya_compare.py'], check=True)
           PY
-      - name: Update additional Japanese stores and cross-store spreads
+      - name: Update additional Japanese stores
+        id: japan_collect
+        if: always() && inputs.identity_only != true
+        continue-on-error: true
+        run: python scripts/collect_japan_shops.py
+      - name: Build cross-store spreads
         id: japan_market
         if: always()
         continue-on-error: true
         run: |
-          python scripts/collect_japan_shops.py
           python scripts/build_japan_market.py
       - name: Validate retained snapshot
         id: validate
@@ -172,5 +184,5 @@ jobs:
             python scripts/publish_snapshot.py
           fi
       - name: Report capture outage
-        if: steps.prices.outcome == 'failure' || steps.versions.outcome == 'failure' || steps.retail.outcome == 'failure' || steps.social.outcome == 'failure' || steps.opportunities.outcome == 'failure' || steps.japan_market.outcome == 'failure'
+        if: steps.prices.outcome == 'failure' || steps.versions.outcome == 'failure' || steps.retail.outcome == 'failure' || steps.social.outcome == 'failure' || steps.opportunities.outcome == 'failure' || steps.japan_collect.outcome == 'failure' || steps.japan_market.outcome == 'failure'
         run: exit 1

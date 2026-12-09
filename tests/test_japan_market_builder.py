@@ -4,6 +4,8 @@ import gzip
 import hashlib
 import io
 import json
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -11,11 +13,112 @@ import tracemalloc
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from build_japan_market import bigweb_indexes, build, chinese_name_index, condition, make_offer, normalize, raw_records, resolve_bigweb, trusted_chinese_name, write
+from build_japan_market import bigweb_indexes, build, chinese_name_index, condition, identity_references, make_offer, name_matches_identity, normalize, raw_records, resolve_bigweb, trusted_chinese_name, write
 from collect_japan_shops import parse_bigmagic, resolve
 
 
 class LosslessBuilderTests(unittest.TestCase):
+    def test_official_alias_words_do_not_hide_real_ck_finish_markers(self):
+        for variation, expected in [('Galaxy Sword', 1), ('Galaxy Sword - Foil Stamped', 0), ('Galaxy Foil', 0)]:
+            with self.subTest(variation=variation), tempfile.TemporaryDirectory() as tmp:
+                fixture = self.fixture()
+                fixture['data.json.gz']['cards'] = [{'sku': 'SLD-2', 'scryfallId': 'exact', 'name': 'Known',
+                    'foil': False, 'variation': variation, 'conditions': {'nm_price': 1, 'nm_qty': 2},
+                    'ckUrl': 'https://example.test/known'}]
+                fixture['hareruya_opportunity_catalog.json.gz']['items'][0]['set'] = 'sld'
+                root = Path(tmp)
+                for name, value in fixture.items(): write(name, value, root)
+                catalog = root / 'catalog.jsonl.gz'
+                with gzip.open(catalog, 'wt') as handle:
+                    handle.write(json.dumps({'id': 'exact', 'oracle_id': 'known', 'name': 'Known',
+                        'flavor_name': 'Galaxy Sword', 'set': 'sld', 'collector_number': '2',
+                        'lang': 'en', 'finishes': ['nonfoil', 'foil']}) + '\n')
+                with contextlib.redirect_stdout(io.StringIO()): build(root, root / 'out', catalog_path=catalog)
+                with gzip.open(root / 'out/japan-opportunities.json.gz', 'rt') as handle:
+                    rows = json.load(handle)['items']
+                matched = [r for r in rows if r['sale']['store'] == 'ck' and r['buy']['store'] == 'hareruya']
+                self.assertEqual(len(matched), expected)
+
+    def test_final_market_identity_check_keeps_official_slx_dual_name(self):
+        ub = {'id': 'sld-rick', 'oracle_id': 'shared-oracle', 'set': 'sld',
+              'collector_number': '143', 'lang': 'en', 'name': "Greymond, Avacyn's Stalwart",
+              'printed_name': 'Rick, Steadfast Leader', 'finishes': ['nonfoil']}
+        uw = {**ub, 'id': 'slx-greymond', 'set': 'slx', 'collector_number': '18'}
+        uw.pop('printed_name')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'default.jsonl.gz'
+            with gzip.open(path, 'wt') as handle:
+                for card in (uw, ub): handle.write(json.dumps(card) + '\n')
+            refs = identity_references([], path, {'slx-greymond'})
+        row = {'scryfallId': 'slx-greymond', 'name': "Greymond, Avacyn's Stalwart // Rick, Steadfast Leader"}
+        self.assertTrue(name_matches_identity(row, refs))
+        self.assertFalse(name_matches_identity({**row, 'name': 'Rick, Steadfast Leader'}, refs))
+        self.assertFalse(name_matches_identity({**row, 'name': "Greymond, Avacyn's Stalwart // Unknown Card"}, refs))
+
+    def test_non_sl_reprint_alias_requires_the_exact_official_print(self):
+        source = {'id': 'sld-honda', 'oracle_id': 'baldin-oracle', 'set': 'sld',
+                  'collector_number': '428', 'lang': 'en', 'name': 'Baldin, Century Herdmaster',
+                  'printed_name': 'E. Honda, Sumo Champion', 'finishes': ['nonfoil']}
+        target = {**source, 'id': 'tdc-baldin', 'set': 'tdc', 'collector_number': '110'}
+        target.pop('printed_name')
+        row = {'scryfallId': target['id'], 'set': 'TDC', 'identityResolved': True,
+               'name': target['name'] + ' // ' + source['printed_name']}
+        ck = [{'scryfallId': target['id'], 'name': target['name']}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'default.jsonl.gz'
+            with gzip.open(path, 'wt') as handle:
+                for card in (target, source): handle.write(json.dumps(card) + '\n')
+            refs = identity_references(ck, path, {target['id']}, [row])
+        self.assertTrue(name_matches_identity(row, refs))
+        self.assertFalse(name_matches_identity({**row, 'name': source['printed_name']}, refs))
+        self.assertFalse(name_matches_identity({**row, 'name': target['name'] + ' // Unknown Card'}, refs))
+
+    def test_input_coverage_counts_are_distinct_from_matches_and_positive_routes(self):
+        fixture = self.fixture()
+        source_coverage = {'series':426, 'partitions':426, 'complete':False, 'languages':['EN'],
+                           'completedWithin24Hours':16, 'neverCompletedPartitions':22}
+        fixture['hareruya_prices_light.json.gz']['meta']['catalogCoverage'] = source_coverage
+        fixture['hareruya_prices_light.json.gz']['items'].append({'productId':'2', 'name':'Known',
+            'language':'JP', 'buy':{'JP':300}, 'sale':{'JP':{'NM':400}}, 'foil':False})
+        fixture['data.json.gz']['cards'] = [
+            {'sku':'ABC-2', 'scryfallId':'exact', 'name':'Known', 'set':'abc', 'collectorNumber':'2',
+             'foil':False, 'conditions':{'nm_price':10, 'nm_qty':1}, 'ckUrl':'https://example.test/known'},
+            {'sku':'MISSING-1', 'name':'Unmatched', 'foil':False}]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, value in fixture.items(): write(name, value, tmp)
+            with contextlib.redirect_stdout(io.StringIO()): manifest = build(tmp, Path(tmp) / 'out')
+        diagnostics = manifest['meta']['coverageDiagnostics']
+        self.assertEqual(diagnostics, {'ckFullRows':2, 'ckMissingIdentity':1, 'hareruyaRows':4,
+            'hareruyaEnglishRows':3, 'hareruyaPositiveBuyRows':3, 'hareruyaVerifiedEnglishRows':1,
+            'hareruyaNmRetailRows':1, 'hareruyaCatalogCoverage':source_coverage})
+        self.assertFalse(diagnostics['hareruyaCatalogCoverage']['complete'])
+        self.assertNotEqual(diagnostics['hareruyaRows'], manifest['meta']['opportunities'])
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_ui_explains_input_coverage_and_counts_unique_prints_without_changing_routes(self):
+        from test_market_filters import BROWSER_HARNESS
+        harness = BROWSER_HARNESS.replace("querySelector:()=>({reset()", "querySelector:selector=>selector==='.resultbar .summary-note'?node('summaryNote'):({reset()")
+        harness = harness.replace("globalThis.getState=", "globalThis.setCoverage=d=>{payload.meta.coverageDiagnostics=d;payload.stores.push({id:'bigweb_online',name:'BIGWEB',retail:{quotes:10,inStockQuotes:3,verifiedQuotes:6,complete:true}});renderSources();};\n globalThis.getState=")
+        script = harness + r'''
+const app=makeApp('opportunities'),now=new Date().toISOString();
+const side={condition:'NM',productType:'card',verified:true,scryfallId:'one',language:'EN',finish:'nonfoil',capturedAt:now};
+const row={id:'route1',name:'One',language:'EN',finish:'nonfoil',sale:{...side,store:'ck',priceJpy:1000,quantity:1},buy:{...side,store:'hareruya',priceJpy:1200}};
+app.setData([row,{...row,id:'route2',buy:{...row.buy,store:'cardrush'}},{...row,id:'route3',finish:'foil',sale:{...row.sale,finish:'foil'},buy:{...row.buy,finish:'foil'}}]);
+assert.equal(app.nodes.resultCount.textContent,'3');
+assert.match(app.nodes.summaryNote.textContent,/2 个不同版本/);
+assert.match(app.nodes.summaryNote.textContent,/多条跨店路线/);
+app.nodes.buyer.value='hareruya';app.nodes.buyer.events.change();
+assert.equal(app.nodes.resultCount.textContent,'2');assert.match(app.nodes.summaryNote.textContent,/2 个不同版本/);
+app.setCoverage({ckFullRows:100,ckMissingIdentity:5,hareruyaRows:80,hareruyaEnglishRows:60,hareruyaPositiveBuyRows:70,hareruyaVerifiedEnglishRows:40,hareruyaNmRetailRows:12,hareruyaCatalogCoverage:{series:426,partitions:426,completedWithin24Hours:16,neverCompletedPartitions:22}});
+const details=app.nodes.sourceDetails.innerHTML;
+assert.match(details,/CK 商品 100 条/);assert.match(details,/不代表店铺全量/);
+assert.match(details,/公开 NM 售价的 100%/);assert.match(details,/公开销售目录，含不同品相及缺货商品/);
+assert.doesNotMatch(details,/范围：NM 单卡目录/);assert.match(details,/16 个分区在近 24 小时/);
+const csv=app.csv();csv.then(text=>{assert.match(text,/1000/);}).catch(error=>{console.error(error);process.exitCode=1;});
+'''
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=Path(__file__).resolve().parents[1], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_pdf_provenance_and_customer_limit_survive_publication(self):
         row = {'id': 'pdf-p1-r1-c1', 'name': 'Chrome Mox', 'language': 'EN', 'foil': False,
                'sourceFile': 'SLZ.pdf', 'sourcePage': 1, 'sourceRow': 1, 'sourceCol': 1,

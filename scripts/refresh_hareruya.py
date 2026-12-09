@@ -12,7 +12,8 @@ from urllib.error import HTTPError
 import update_hareruya_prices as legacy
 from hareruya_capture import annotate, detail_metadata, detail_prices, detail_stocks, merge_listing, timestamp
 from hareruya_movements import record_refresh
-from hareruya_catalog_rotation import capture as capture_catalog, discover_partitions
+from hareruya_catalog_rotation import (capture as capture_catalog, discovery_due,
+    merge_discovered_partitions, coverage as catalog_coverage, DISCOVERY_URL, BLOCKED_HTTP)
 
 
 def key(row):
@@ -58,16 +59,27 @@ def capture_detail(old, at, retail=False):
 def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog_pages=90):
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     previous = legacy.load_previous()
+    rotation = copy.deepcopy(previous.get("meta", {}).get("catalogRotation", {}))
     access = dict(previous.get("meta", {}).get("versionValidation", {}))
     source_blocked, retail_blocked = Event(), Event()
-    if timestamp(access.get("sourceBlockedUntil")) > timestamp(at):
-        source_blocked.set()
-        listings = False
     previous_retail = access.get("retailBlockedUntil")
     if not previous_retail and any("403" in error or "429" in error for error in access.get("failures", [])):
         previous_retail = (timestamp(access.get("at")) + timedelta(hours=6)).isoformat(timespec="seconds")
     if timestamp(previous_retail) > timestamp(at):
         retail_blocked.set()
+    # Discovery and purchase pages share the restricted source host. A new
+    # series-list request must not bypass an existing retail/catalog cooldown.
+    active_blocks = [value for value in (access.get("sourceBlockedUntil"), previous_retail,
+                     previous.get("meta", {}).get("retailCapture", {}).get("blockedUntil"),
+                     rotation.get("blockedUntil")) if timestamp(value) > timestamp(at)]
+    if active_blocks:
+        source_blocked.set(); listings = False
+        access["sourceBlockedUntil"] = max(active_blocks, key=timestamp)
+    def handle_restriction(error):
+        if isinstance(error, HTTPError) and error.code in BLOCKED_HTTP:
+            source_blocked.set()
+            access["sourceBlockedUntil"] = (timestamp(at) + timedelta(hours=6)).isoformat(timespec="seconds")
+            error.close()
     items = {key(r): r for r in previous.get("items", []) if r.get("productId") != "70578"}
     failures = []
     listed, pages = [], 0
@@ -80,33 +92,48 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
                 listed, pages = legacy.purchase_listing_targets_all(failures)
         except Exception as error:
             failures.append(f"purchase listings: {type(error).__name__}: {error}")
+            handle_restriction(error)
     listed_keys = set()
     for row in listed:
         k = key(row)
         listed_keys.add(k)
         items[k] = merge_listing(items.get(k, {}), row, at)
-    rotation = copy.deepcopy(previous.get("meta", {}).get("catalogRotation", {}))
     catalog_report = {}
-    if listings and catalog_pages:
+    if source_blocked.is_set():
+        catalog_report = {"pagesAttempted":0, "pagesCompleted":0, "rows":0, "failures":[],
+                          "at":at, "blockedUntil":access.get("sourceBlockedUntil"),
+                          "coverage":catalog_coverage(rotation, at)}
+    if listings and catalog_pages and not source_blocked.is_set():
         try:
-            if rotation.get("version") != 2 or not rotation.get("partitions"):
-                rotation = discover_partitions(legacy.fetch(f"{legacy.BASE}/purchase/search?tags=633"))
+            if discovery_due(rotation, at):
+                try:
+                    rotation = merge_discovered_partitions(rotation, legacy.fetch(DISCOVERY_URL), at)
+                except Exception as error:
+                    # A failed/malformed new form cannot erase old cursor state.
+                    rotation["discovery"] = {**rotation.get("discovery", {}), "lastAttemptAt":at,
+                                             "error":f"{type(error).__name__}: {error}"}
+                    failures.append(f"English catalog discovery: {type(error).__name__}: {error}")
+                    handle_restriction(error)
             def checkpoint(rows, state, report):
                 for row in rows:
                     listed_keys.add(key(row))
                     items[key(row)] = merge_listing(items.get(key(row), {}), row, at, source="englishCatalog")
                 draft = annotate({"meta":{**previous.get("meta", {}), "catalogRotation":state,
-                                          "catalogCapture":report, "lastAttemptAt":at}, "items":list(items.values())}, at)
+                                          "catalogCapture":report, "catalogCoverage":catalog_coverage(state, at),
+                                          "lastAttemptAt":at}, "items":list(items.values())}, at)
                 temp = legacy.OUTPUT.with_suffix(".tmp")
                 temp.write_text(json.dumps(draft, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
                 temp.replace(legacy.OUTPUT)
-            _, rotation, catalog_report = capture_catalog(rotation, catalog_pages, at, checkpoint)
-            pages += catalog_report["pagesAttempted"]
-            failures.extend(catalog_report["failures"])
-            if catalog_report.get("blockedUntil"):
-                source_blocked.set()
+            if rotation.get("partitions") and not source_blocked.is_set():
+                _, rotation, catalog_report = capture_catalog(rotation, catalog_pages, at, checkpoint)
+                pages += catalog_report["pagesAttempted"]
+                failures.extend(catalog_report["failures"])
+                if catalog_report.get("blockedUntil"):
+                    source_blocked.set()
+                    access["sourceBlockedUntil"] = catalog_report["blockedUntil"]
         except Exception as error:
             failures.append(f"English catalog: {type(error).__name__}: {error}")
+            handle_restriction(error)
     # Rotate every known product instead of only discovering new card names.
     pending = sorted((r for k, r in items.items() if k not in listed_keys and not source_blocked.is_set()), key=lambda r: (
         timestamp(r.get("lastAttemptAt") or r.get("buyCapturedAt") or r.get("capturedAt")), key(r)))[:detail_limit]
@@ -117,11 +144,11 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
         try:
             result = capture_detail(row, at, i < retail_limit and not retail_blocked.is_set())
         except HTTPError as error:
-            if error.code in (403, 429):
-                source_blocked.set()
+            handle_restriction(error)
             raise
         if any(code in result.get("saleCaptureError", "") for code in ("403", "429")):
             retail_blocked.set()
+            source_blocked.set()
         return result
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(guarded_detail, i, r): r for i, r in enumerate(pending)}
@@ -139,6 +166,9 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
     until = (timestamp(at) + timedelta(hours=6)).isoformat(timespec="seconds")
     if source_blocked.is_set():
         access["sourceBlockedUntil"] = access.get("sourceBlockedUntil") if timestamp(access.get("sourceBlockedUntil")) > timestamp(at) else until
+        catalog_report = {"pagesAttempted":0, "pagesCompleted":0, "rows":0, "failures":[],
+                          "at":at, **catalog_report, "blockedUntil":access["sourceBlockedUntil"],
+                          "coverage":catalog_coverage(rotation, at)}
     if retail_blocked.is_set():
         access["retailBlockedUntil"] = previous_retail if timestamp(previous_retail) > timestamp(at) else until
     successful = len(listed_keys) + refreshed
@@ -149,12 +179,13 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
                  "listingPages": pages, "listingItems": len(listed_keys), "detailAttempted": len(pending),
                  "detailRefreshed": refreshed, "retainedItems": len(items) - len(listed_keys) - refreshed,
                  "catalogRotation":rotation, "catalogCapture":catalog_report,
+                 "catalogCoverage":catalog_coverage(rotation, at),
                  "versionValidation":access,
-                 "failures": failures, "status": "partial" if failures else "ok",
+                 "failures": failures, "status": "blocked" if source_blocked.is_set() else "partial" if failures else "ok",
                  "refreshIntervalMinutes": 30, "source": "Hareruya exact purchase listings and language-specific product tables"},
         "items": sorted(items.values(), key=lambda r: (int(r["productId"]), r["language"])),
     }, at)
-    if listings:
+    if listings and not source_blocked.is_set():
         try:
             payload["meta"]["jpyCny"] = json.loads(legacy.fetch(legacy.FX_URL))["rates"]["CNY"]
         except Exception as error:

@@ -27,7 +27,7 @@ def priority_rows(rows, metadata, fx, at, limit):
             value["retail"].append(price * rate)
         if decimal(c.get("cashUsd")) > 0 and c.get("activeBuying"):
             value["cash"].append(decimal(c["cashUsd"]) * rate)
-    pending = []
+    pending, unquoted_repairs = [], []
     for r in rows:
         if r.get("language") != "EN":
             continue
@@ -36,17 +36,27 @@ def priority_rows(rows, metadata, fx, at, limit):
         raw_set = r.get("set", "").split("-", 1)[0]
         code = SET_ALIASES.get(raw_set, raw_set.lower())
         q = quotes.get((normalized(r.get("name")), code))
-        if not q or not (q["retail"] or q["cash"]):
-            continue
         buy = decimal(r.get("buy", {}).get("EN"))
+        recent = fresh(r.get("lastIdentityAttemptAt"), at, 24)
+        if not q or not (q["retail"] or q["cash"]):
+            if not r.get('variation'):
+                # A probe can retain an entire title as its name. Requiring a
+                # CK name match first would permanently exclude it from the
+                # very detail request needed to recover its official title.
+                # This only schedules verification; it proves no identity or
+                # price and uses the same attempt ordering and global cooldown.
+                rank = (recent, False, 1, timestamp(r.get('lastIdentityAttemptAt')), -buy, key(r))
+                unquoted_repairs.append((rank, r))
+            continue
         # Approximate name/edition matches prioritize requests only, never published prices.
         forward = bool(q["retail"] and buy > min(q["retail"]))
         reverse = bool(q["cash"] and buy > 0 and buy < max(q["cash"]) * decimal("0.7"))
         priority = 0 if forward or reverse else 1
-        recent = fresh(r.get("lastIdentityAttemptAt"), at, 24)
         repair = r.get("source") == "verifiedDetail" and not r.get("variation") and fresh(r.get("buyCapturedAt"), at, 24)
         pending.append(((recent, not repair, priority, timestamp(r.get("lastIdentityAttemptAt")), -buy, key(r)), r))
-    return [r for _, r in sorted(pending, key=lambda p: p[0])[:limit]]
+    repairs = sorted(unquoted_repairs, key=lambda p: p[0])[:max(0, limit // 4)]
+    normal = sorted(pending, key=lambda p: p[0])[:max(0, limit - len(repairs))]
+    return [r for _, r in sorted(normal + repairs, key=lambda p: p[0])]
 
 
 def protected_capture(row, at, retail_blocked, source_blocked):

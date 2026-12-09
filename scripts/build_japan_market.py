@@ -6,10 +6,14 @@ its failure never removes a positive public quote from the Japan listings.
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from itertools import chain
 import gzip
 import hashlib
 import json
 import math
+import os
+import resource
+import sys
 from pathlib import Path
 import re
 from urllib.parse import quote_plus
@@ -21,6 +25,10 @@ from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key
 from japan_retail import load_snapshots, resolve_cardrush, retail_summary, stock_state
+from stream_snapshot import snapshot_parts
+from hareruya_titles import repair_stored_title_names
+from secret_lair_identity import (with_secret_lair_aliases, official_variation_aliases,
+                                  strip_official_variation_names)
 
 ROOT = Path(__file__).resolve().parents[1]
 CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'language',
@@ -31,8 +39,48 @@ CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'lang
 def read(name, root=None, default=None):
     path = Path(root or ROOT) / name
     if not path.exists() and default is not None: return default
-    raw = path.read_bytes()
-    return json.loads(gzip.decompress(raw) if path.suffix == '.gz' else raw)
+    opener = gzip.open if path.suffix == '.gz' else open
+    with opener(path, 'rt', encoding='utf-8') as stream:
+        return json.load(stream)
+
+
+# The quote join consumes only these fields. Preserve field presence (including
+# explicit None) and input order; never discard a card row/duplicate identity.
+CK_FIELDS = ('scryfallId', 'name', 'cn', 'foil', 'variation', 'edition', 'sku',
+             'conditions', 'cashUsd', 'qtyBuying', 'ckUrl')
+
+
+def read_ck_snapshot(path, default=None):
+    """Parse a full CK gzip object without materializing the giant JSON string
+    or the unused card fields. Exhaust the stream so late corruption fails.
+    """
+    path = Path(path)
+    if not path.exists() and default is not None:
+        return default
+    result = {'cards': []}
+    count = None
+    for part, value in snapshot_parts(path, array_field='cards'):
+        if part == 'item':
+            row = {key: value[key] for key in CK_FIELDS if key in value}
+            if isinstance(row.get('conditions'), dict):
+                row['conditions'] = {key: row['conditions'][key] for key in ('nm_price', 'nm_qty') if key in row['conditions']}
+            result['cards'].append(row)
+        elif part == 'items_count':
+            count = value
+        elif part == 'meta':
+            result['meta'] = value
+    if count != len(result['cards']) or not isinstance(result.get('meta'), dict):
+        raise ValueError('Invalid CK snapshot')
+    return result
+
+
+def profile(phase, **counts):
+    """Optional phase telemetry only; disabled on normal production runs."""
+    if os.environ.get('MTG_BUILD_PROFILE') != '1':
+        return
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    if sys.platform.startswith('linux'): peak *= 1024
+    print(json.dumps({'phase': phase, 'peak_rss_bytes': peak, **counts}), file=sys.stderr, flush=True)
 
 
 def write(name, value, root=None):
@@ -63,6 +111,36 @@ def write(name, value, root=None):
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
+
+
+def write_items(name, rows, root=None):
+    """Write an iterable as the same compact JSON items array, without a list."""
+    path = Path(root or ROOT) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + '.tmp')
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    count = quotes = 0
+    try:
+        with temp.open('wb') as stream, gzip.GzipFile(filename='', mode='wb', fileobj=stream, compresslevel=6, mtime=0) as zipped:
+            buffer = bytearray()
+            def emit(chunk):
+                buffer.extend(chunk)
+                if len(buffer) >= 1024 * 1024:
+                    zipped.write(buffer); buffer.clear()
+            emit(b'{"items":[')
+            for row in rows:
+                if count: emit(b',')
+                for chunk in encoder.iterencode(row):
+                    emit(chunk.encode('utf-8'))
+                count += 1
+                quotes += len(row.get('quotes', []))
+            emit(b']}')
+            if buffer: zipped.write(buffer)
+        temp.replace(path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return count, quotes
 
 
 def fresh(value, at, hours=24):
@@ -246,16 +324,27 @@ def trusted_chinese_name(row, indexes):
     return '', 'unavailable'
 
 
-def identity_references(ck_cards, catalog_path, needed):
+def identity_references(ck_cards, catalog_path, needed, source_rows=()):
     references = {}
     for row in ck_cards:
         sid = row.get('scryfallId')
         if sid and row.get('name'):
             references.setdefault(sid, {'name': row['name'], 'names': set()})['names'].update(source_name_keys(row['name']))
+    # Only source rows whose names actually need a paired official alias can
+    # add a non-SL target. The bulk reader still verifies oracle and physical
+    # printing evidence and buffers these few targets, never the whole archive.
+    alias_targets = set()
+    for row in source_rows:
+        ref = references.get(row.get('scryfallId'))
+        if row.get('identityResolved') and ref and not (source_name_keys(row.get('name')) & ref['names']):
+            code = str(row.get('set') or '').lower()
+            if code: alias_targets.add((code, ref['name']))
     if catalog_path.exists():
-        for card in read_cards(catalog_path):
+        for card in with_secret_lair_aliases(read_cards(catalog_path), alias_targets=alias_targets):
             if card['id'] in needed:
                 references[card['id']] = {'name': card['name'], 'names': card_name_keys(card)}
+                literals = [value for value in official_variation_aliases(card) if SPECIAL.search(value)]
+                if literals: references[card['id']]['variationAliases'] = literals
     return references
 
 
@@ -428,13 +517,16 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     input_dir = Path(input_dir or ROOT); output_dir = Path(output_dir or input_dir)
     at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     load = lambda name, default=None: read(name, input_dir, default)
+    profile('start')
     compare = load('cardrush_hareruya_compare.json.gz')
     extra = read(str(shops_snapshot)) if shops_snapshot else load('japan_shops_extra.json.gz')
     if len({s['id'] for s in extra['stores']}) != len(extra['stores']):
         raise ValueError('Duplicate Japanese shop identity')
     hr = load('hareruya_prices_light.json.gz'); cr = load('cardrush_buylist_raw.json.gz'); matched = load('cardrush_buylist_matched.json.gz')
-    catalog = load('hareruya_opportunity_catalog.json.gz'); ck = load('data.json.gz'); fx = load('hareruya_ck_fx.json')
-    recent_ck = load('hareruya_ck_retail.json.gz', {'meta': {}, 'cards': []})
+    catalog = load('hareruya_opportunity_catalog.json.gz'); fx = load('hareruya_ck_fx.json')
+    retained_titles = {str(row['productId']): row.get('hareruyaVariation') for row in catalog['items']}
+    hr['items'] = [repair_stored_title_names(row, retained_titles.get(str(row['productId']))) for row in hr['items']]
+    del retained_titles
     bigweb = read(str(bigweb_snapshot), default={'meta': {}, 'stores': [], 'items': []}) if bigweb_snapshot else {'meta': {}, 'stores': [], 'items': []}
     if bigweb['items'] and not (bigweb.get('meta', {}).get('completedAt') and (bigweb['meta'].get('complete') is True or bigweb['meta'].get('coverage') == 'completePublicDirectory')):
         raise ValueError('BIGWEB publication requires an explicitly completed directory snapshot')
@@ -445,6 +537,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     quarantine = set()
     if progress.get('publishedSnapshotId') and progress.get('publishedSnapshotId') == bigweb.get('meta', {}).get('snapshotId'):
         quarantine = {str(x) for x in progress.get('quarantineProductIds', [])}
+    profile('raw_inputs_loaded', hr=len(hr['items']), cr=len(cr['items']), catalog=len(catalog['items']), bigweb=len(bigweb['items']))
     records = list(raw_records(hr, cr, matched, compare, catalog, extra))
     # Source rows have now become independent normalized records. Release the
     # redundant raw dictionaries before adding the full retail catalogs.
@@ -453,13 +546,16 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     del matched, compare
     bigweb_item_count = len(bigweb['items'])
     bigweb_nonpositive = sum(not positive_price(r.get('buyJpy')) for r in bigweb['items'])
+    profile('buy_records_normalized', records=len(records))
     retail_records, retail_stores = load_snapshots(retail_snapshots)
+    profile('retail_records_loaded', records=len(retail_records))
     path = Path(catalog_path or input_dir / '.cache/hareruya-scryfall/default.jsonl.gz')
     if bigweb['items'] or any(r['store'] in ('bigweb_online', 'toretoku') for r in retail_records):
         aliases = defaultdict(set)
         for r in hr['items']:
             if r.get('name') and r.get('nameJa'): aliases[name_key(r['name'])].add(name_key(r['nameJa']))
         index, unique = bigweb_indexes(read_cards(path), aliases) if path.exists() else ({}, {})
+        profile('bigweb_index_ready')
         for source in bigweb['items']:
             if str(source.get('sourceProductId') or source.get('id')) in quarantine: continue
             if not positive_price(source.get('buyJpy')): continue
@@ -475,25 +571,59 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                 row = normalize(resolve(row, index))
             else: row['matchStatus'] = 'unsupportedRetailIdentity'
             source.update(row, identityResolved=row['matchStatus'] == 'verified')
+        profile('bigweb_identity_resolved', buy_records=len(records))
         del index, unique, aliases
     retail_records = [r for r in retail_records if r['store'] != 'cardrush'] + resolve_cardrush([r for r in retail_records if r['store'] == 'cardrush'], path)
-    needed = {r.get('scryfallId') for r in records + retail_records if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
-    references = identity_references(ck['cards'], path, needed)
+    profile('retail_identity_resolved', retail_records=len(retail_records))
+    # Count the actual build inputs before releasing them. These are source
+    # records, not a claim of source completeness or profitable print matches.
+    coverage_diagnostics = {
+        'hareruyaRows': len(hr['items']),
+        'hareruyaEnglishRows': sum(r.get('language') == 'EN' for r in hr['items']),
+        'hareruyaPositiveBuyRows': sum(positive_price((r.get('buy') or {}).get(r.get('language'))) for r in hr['items']),
+        'hareruyaVerifiedEnglishRows': sum(r.get('language') == 'EN' and r.get('matchStatus') == 'verified' for r in catalog['items']),
+        'hareruyaNmRetailRows': sum(positive_price(((r.get('sale') or {}).get(r.get('language')) or {}).get('NM')) for r in hr['items']),
+        'hareruyaCatalogCoverage': hr.get('meta', {}).get('catalogCoverage'),
+    }
+    hr_item_count = len(hr['items'])
+    catalog_items = [proof for proof in catalog['items'] if proof['matchStatus'] == 'verified' and proof.get('language') == 'EN']
+    needed_products = {str(proof['productId']) for proof in catalog_items}
+    # Retain only Hareruya source rows that can participate in the exact EN
+    # retail join. Identical last-row semantics to the prior full by_product.
+    by_product = {(str(x['productId']), x['language']): x for x in hr.pop('items')
+                  if x['language'] == 'EN' and str(x['productId']) in needed_products}
+    del catalog, needed_products
+    profile('before_ck_stream')
+    ck = read_ck_snapshot(input_dir / 'data.json.gz')
+    coverage_diagnostics.update(ckFullRows=len(ck['cards']), ckMissingIdentity=sum(not r.get('scryfallId') or r.get('foil') is None for r in ck['cards']))
+    profile('after_ck_stream', cards=len(ck['cards']))
+    needed = {r.get('scryfallId') for r in chain(records, retail_records) if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
+    references = identity_references(ck['cards'], path, needed, chain(records, retail_records))
     cn_indexes = chinese_name_index(ck['cards'])
+    del needed
+    profile('references_ready', references=len(references))
     # Explicit packaging language can correct old search-locale labels. If
     # that would collapse distinct source rows, retain original labels and
     # mark them for review rather than merging their prices.
+    def language_key(row):
+        return tuple(row.get(k) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))
+    explicit = {'explicitPackagingLanguage', 'unsupportedPackagingLanguage', 'conflictingPackagingLanguage'}
+    candidates = {language_key(row) for row in records if row.get('languageStatus') in explicit}
     language_groups = defaultdict(list)
-    for row in records:
-        language_groups[tuple(row.get(k) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))].append(row)
+    if candidates:
+        for row in records:
+            key_value = language_key(row)
+            if key_value in candidates: language_groups[key_value].append(row)
     for group in language_groups.values():
-        if len(group) > 1 and any(r.get('languageStatus') in ('explicitPackagingLanguage', 'unsupportedPackagingLanguage', 'conflictingPackagingLanguage') for r in group):
+        if len(group) > 1:
             for row in group:
                 row['language'] = row.get('sourceLanguage', row['language'])
                 row['languageStatus'] = 'conflictingSourceLanguages'
+    del language_groups, candidates
+    profile('language_collisions_resolved')
     identity_mismatches = 0; cn_corrected = 0; cn_omitted = 0
-    for row in records + retail_records:
-        row['sourceName'] = row.get('name'); row['sourceCn'] = row.get('cn')
+    for row in chain(records, retail_records):
+        row.setdefault('sourceName', row.get('name')); row['sourceCn'] = row.get('cn')
         if row.get('identityResolved') and not name_matches_identity(row, references):
             row['sourceScryfallId'] = row.pop('scryfallId', None)
             row.update(identityResolved=False, matchStatus='identityNameMismatch')
@@ -508,7 +638,11 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             cards[identity]['cn'], cards[identity]['cnSource'] = trusted_chinese_name(cards[identity], cn_indexes)
             cards[identity].update(key=identity, quotes=[])
         return cards[identity]
-    for row in records:
+    record_store_counts = Counter(row['store'] for row in records)
+    # Each normalized row is now used once, as the permanent offer/card graph
+    # grows. Drop references to consumed records instead of retaining both.
+    for position, row in enumerate(records):
+        records[position] = None
         if row.get('identityResolved') and row.get('scryfallId') and row['foil'] is not None and row['productType'] == 'card':
             identity = key(row['scryfallId'], row['foil'], row['language'])
         else: identity = ':'.join(str(row.get(k, '')) for k in ('store', 'sourceProductId', 'language', 'condition', 'finish'))
@@ -521,6 +655,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         if quote['id'] in quote_ids: raise ValueError('Duplicate source quote ID: ' + quote['id'])
         quote_ids.add(quote['id']); card['quotes'].append(quote)
         if quote['verified'] and quote['condition'] == 'NM': buys[identity].append(quote)
+    del records
+    profile('buy_quote_graph_ready', cards=len(cards), quote_ids=len(quote_ids))
     # Preserve every listing but do not calculate spreads from conflicting NM
     # quotations for the same store and canonical printing.
     conflicts = 0
@@ -534,9 +670,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                 for q in group: q['opportunityExcludedReason'] = 'conflictingQuotes'
             else: valid.append(group[0])
         buys[identity] = valid
-    by_product = {(str(x['productId']), x['language']): x for x in hr['items']}
-    for proof in catalog['items']:
-        if proof['matchStatus'] != 'verified' or proof.get('language') != 'EN': continue
+    for proof in catalog_items:
         pid = str(proof['productId']); row = by_product.get((pid, 'EN'), {})
         price = row.get('sale', {}).get('EN', {}).get('NM')
         if not price or row.get('retailVerified') is not True: continue
@@ -547,7 +681,13 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         card = add_card(source, identity)
         sales[identity].append(make_offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),
                             quantity=(row.get('saleStock') or {}).get('EN', {}).get('NM'), failed=bool(row.get('saleCaptureError')), source=source))
-    for row in retail_records:
+    del catalog_items, by_product
+    retail_count = len(retail_records)
+    retail_matched = sum(r.get('identityResolved', False) for r in retail_records)
+    retail_summaries = {sid: retail_summary(source, [r for r in retail_records if r['store'] == sid])
+                        for sid, source in retail_stores.items()}
+    for position, row in enumerate(retail_records):
+        retail_records[position] = None
         if (not row.get('identityResolved') or row.get('productType') != 'card'
                 or row.get('finish') not in ('foil', 'nonfoil') or row.get('language') not in ('EN', 'JP')
                 or row.get('condition') not in ('NM', 'NM_RANGE')): continue
@@ -555,11 +695,16 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         card = add_card(row, identity)
         sales[identity].append(make_offer(card, row['store'], row['saleJpy'], row['capturedAt'], row['sourceUrl'],
                                           quantity=row.get('quantity'), failed=row.get('failed', False), source=row))
+    del retail_records
+    profile('retail_quote_graph_ready', cards=len(cards))
+    recent_ck = read_ck_snapshot(input_dir / 'hareruya_ck_retail.json.gz', {'meta': {}, 'cards': []})
+    profile('recent_ck_streamed', cards=len(recent_ck['cards']))
     recent_skus = defaultdict(list)
     for row in recent_ck['cards']: recent_skus[row['sku']].append(row)
     ck_index = defaultdict(list)
     for row in ck['cards']:
-        if not row.get('scryfallId') or row.get('foil') is None or SPECIAL.search(row.get('variation', '')) or NON_ENGLISH.search(row.get('edition', '') + ' ' + row.get('variation', '')): continue
+        markers = strip_official_variation_names(row.get('variation', ''), references.get(row.get('scryfallId'), {}).get('variationAliases', []))
+        if not row.get('scryfallId') or row.get('foil') is None or SPECIAL.search(markers) or NON_ENGLISH.search(row.get('edition', '') + ' ' + row.get('variation', '')): continue
         if not name_matches_identity(row, references): continue
         identity = key(row['scryfallId'], row['foil'], 'EN')
         if identity in cards: ck_index[identity].append(row)
@@ -573,6 +718,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             sales[identity].append({**make_offer(card, 'ck', cost * usd_jpy, observed, row['ckUrl'], quantity=conditions.get('nm_qty'), currency='USD', original=cost, source=source), 'sourceTimeRaw': source_time})
         if row.get('cashUsd', 0) > 0 and row.get('qtyBuying', 0) > 0:
             buys[identity].append({**make_offer(card, 'ck', row['cashUsd'] * usd_jpy, observed, row['ckUrl'], quantity=row['qtyBuying'], currency='USD', original=row['cashUsd'], source=source), 'sourceTimeRaw': source_time})
+    del ck_index, recent_skus, references, cn_indexes
+    ck.pop('cards'); recent_ck.pop('cards')
+    profile('ck_join_ready', cards=len(cards))
     opportunities = []
     for identity, offers in sales.items():
         sellers = defaultdict(list)
@@ -586,13 +734,15 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                     result = opportunity(cards[identity], sale, buy, at, fresh(fx.get('sourceAt'), at, 72))
                     if result: opportunities.append(result)
     opportunities.sort(key=lambda x: -x['grossJpy'])
+    profile('opportunities_ready', opportunities=len(opportunities))
     rows = sorted((c for c in cards.values() if c['quotes']), key=lambda x: x['key'])
+    del cards, buys, sales
     for card in rows:
         if len({q['condition'] for q in card['quotes']}) > 1: card['condition'] = 'mixed'
         card['matchStatus'] = 'verified' if any(q['verified'] for q in card['quotes']) else card['matchStatus']
     sources = [
-        {'id': 'hareruya', 'name': '晴屋', 'status': 'partial', 'coverageStatus': 'partial', 'catalogItems': len(hr['items']), 'coverage': '已采集公开目录的全部正价；含历史报价，轮换更新未完成', 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt'), 'exclusions': {'nonPositivePrice': len(hr['items']) - sum(r['store'] == 'hareruya' for r in records)}},
-        {'id': 'cardrush', 'name': 'Card Rush', 'status': 'ok', 'coverageStatus': 'snapshotComplete', 'catalogItems': cr_item_count, 'coverage': '公开清单全部正价；未核对版本也保留展示', 'url': 'https://cardrush.media/mtg/buying_prices', 'capturedAt': cr['meta'].get('collectedAt'), 'exclusions': {'nonPositivePrice': cr_item_count - sum(r['store'] == 'cardrush' for r in records)}},
+        {'id': 'hareruya', 'name': '晴屋', 'status': 'partial', 'coverageStatus': 'partial', 'catalogItems': hr_item_count, 'coverage': '已采集公开目录的全部正价；含历史报价，轮换更新未完成', 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt'), 'exclusions': {'nonPositivePrice': hr_item_count - record_store_counts['hareruya']}},
+        {'id': 'cardrush', 'name': 'Card Rush', 'status': 'ok', 'coverageStatus': 'snapshotComplete', 'catalogItems': cr_item_count, 'coverage': '公开清单全部正价；未核对版本也保留展示', 'url': 'https://cardrush.media/mtg/buying_prices', 'capturedAt': cr['meta'].get('collectedAt'), 'exclusions': {'nonPositivePrice': cr_item_count - record_store_counts['cardrush']}},
         *[dict(x) for x in extra['stores']], *[dict(x) for x in bigweb.get('stores', [])],
     ]
     if not any(s['id'] == 'dorasuta' for s in sources):
@@ -627,6 +777,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         source.setdefault('catalogItems', len({q['sourceProductId'] for q in quotes})); source.setdefault('exclusions', {})
         source.setdefault('coverageStatus', 'curated' if source['id'] in ('bigmagic', 'toretoku') else 'partial')
         source['matchReasons'] = dict(Counter(q['matchStatus'] for q in quotes))
+    del all_quotes
     for sid, source in retail_stores.items():
         registered = next((s for s in sources if s['id'] == sid), None)
         if registered is None:
@@ -634,25 +785,28 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                           'coverageStatus': 'retailOnly', 'coverage': '已接入售价；尚无回收目录', 'displayQuotes': 0,
                           'validQuotes': 0, 'cardQuotes': 0, 'sealedQuotes': 0, 'verifiedQuotes': 0}
             sources.append(registered)
-        registered['retail'] = retail_summary(source, [r for r in retail_records if r['store'] == sid])
+        registered['retail'] = retail_summaries[sid]
     meta = {'schemaVersion': 2, 'generatedAt': at, 'rows': len(rows), 'validQuotes': len(quote_ids), 'opportunities': len(opportunities), 'conflictingQuotesExcluded': conflicts,
             'usdJpy': usd_jpy, 'jpyCny': jpy_cny, 'fxSourceAt': fx.get('sourceAt'), 'fxSource': 'https://open.er-api.com/v6/latest/USD',
             'ckObservedAt': ck['meta']['generatedAt'], 'ckSourceTimeRaw': ck['meta'].get('cardKingdomCreatedAt'),
             'ckRecentObservedAt': recent_ck['meta'].get('capturedAt'), 'ckRecentSourceTimeRaw': recent_ck['meta'].get('sourceCreatedAtRaw'),
             'scope': 'All positive source quotes displayed; spreads require exact printing, same language/finish, card product, NM buy grade, and NM sale grade or explicitly reviewed Card Rush NM-to-NM-minus range.',
             'retailSources': ['ck', 'hareruya'] + sorted(retail_stores), 'buySources': ['ck'] + [s['id'] for s in sources if s['displayQuotes']],
-            'additionalRetailQuotes': len(retail_records),
-            'additionalRetailMatched': sum(r.get('identityResolved', False) for r in retail_records)}
+            'additionalRetailQuotes': retail_count,
+            'additionalRetailMatched': retail_matched, 'coverageDiagnostics': coverage_diagnostics}
     meta.update(bigwebSnapshotId=bigweb.get('meta', {}).get('snapshotId'), bigwebCompletedAt=bigweb.get('meta', {}).get('completedAt'))
     meta.update(bigwebCoverage=bigweb.get('meta', {}).get('coverage'), bigwebComplete=bool(bigweb.get('meta', {}).get('complete') is True or bigweb.get('meta', {}).get('coverage') == 'completePublicDirectory'))
     meta.update(identityNameMismatchesExcluded=identity_mismatches, sourceCnCorrected=cn_corrected, sourceCnOmitted=cn_omitted)
     shards = []
     for source in sources:
         for product_type in ('card', 'sealed'):
-            selected = [{**card, 'quotes': [q for q in card['quotes'] if q['store'] == source['id'] and q['productType'] == product_type]} for card in rows if card['productType'] == product_type and any(q['store'] == source['id'] for q in card['quotes'])]
-            if not selected: continue
+            selected = ({**card, 'quotes': [q for q in card['quotes'] if q['store'] == source['id'] and q['productType'] == product_type]}
+                        for card in rows if card['productType'] == product_type and any(q['store'] == source['id'] for q in card['quotes']))
             pending = output_dir / 'japan-data' / 'pending.json.gz'
-            write(pending.name, {'items': selected}, pending.parent)
+            row_count, quote_count = write_items(pending.name, selected, pending.parent)
+            if not row_count:
+                pending.unlink()
+                continue
             digestor = hashlib.sha256()
             with pending.open('rb') as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b''): digestor.update(chunk)
@@ -661,7 +815,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             path = output_dir / name; path.parent.mkdir(parents=True, exist_ok=True)
             pending.replace(path)
             shards.append({'store': source['id'], 'productType': product_type, 'url': name, 'sha256': digest,
-                           'bytes': size, 'rows': len(selected), 'quotes': sum(len(x['quotes']) for x in selected)})
+                           'bytes': size, 'rows': row_count, 'quotes': quote_count})
+    profile('shards_written', shards=len(shards))
     manifest = {'schemaVersion': 2, 'meta': meta, 'stores': sources, 'shards': shards}
     write('japan-market.json.gz', {'meta': meta, 'stores': sources, 'items': rows}, output_dir)
     write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities}, output_dir)
@@ -671,6 +826,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     for path in (output_dir / 'japan-data').glob('*.json.gz'):
         if re.fullmatch(r'[a-z0-9_]+-(?:card|sealed)-[a-f0-9]{16}\.json\.gz', path.name) and str(path.relative_to(output_dir)) not in current:
             path.unlink()
+    profile('complete', rows=len(rows))
     print(json.dumps({'meta': meta, 'stores': sources, 'shards': shards}, ensure_ascii=False))
     return manifest
 

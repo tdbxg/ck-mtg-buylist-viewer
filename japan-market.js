@@ -158,7 +158,14 @@
       return `<button class="source-card" data-store="${esc(s.id)}" aria-pressed="${$('buyer').value === s.id}"><span class="shop"><i class="dot ${s.status === 'unavailable' ? 'off' : warning ? 'warn' : ''}"></i>${esc(s.name)}</span><strong>${count ? fmt(count) : noSealed || s.coverageStatus === 'officialEmpty' ? '0' : interrupted ? '待恢复' : /采集中/.test(coverage) ? '采集中' : '—'}</strong><small>${!opportunities && category === 'sealed' ? '条密封产品报价' : '条单卡回收报价'}</small><span class="coverage-badge">${esc(coverage)}</span>${gap ? `<small class="source-gap warn">${esc(gap)}</small>` : ''}${s.retail ? `<small class="retail-coverage">售价 ${fmt(s.retail.quotes)} 条 · 有货 ${fmt(s.retail.inStockQuotes)} 条</small><small>${s.retail.complete ? '售价目录本轮已扫描' : '售价目录分批采集中'}${s.retail.status === 'retained' ? ' · 保留旧报价' : ''}</small>` : ''}</button>`;
     }).join('');
     $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(sourceInterrupted(s) ? coverageName(s) : s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}。${sourceProgress(s) ? `${esc(sourceProgress(s))}。` : ''}采集 ${time(s.capturedAt)}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
-    $('sourceDetails').innerHTML += payload.stores.filter(s => s.retail).map(s => `<p class="source-detail"><a href="${link(s.retail.url)}" target="_blank" rel="noreferrer">${esc(s.name)} 售价 ↗</a>：已收录 ${fmt(s.retail.quotes)} 条售价，其中有货 ${fmt(s.retail.inStockQuotes)} 条、版本核对 ${fmt(s.retail.verifiedQuotes)} 条。${s.retail.scope === 'inStockPublicDirectory' ? '范围：公开有货目录，含不同品相' : '范围：NM 单卡目录，含缺货'}。${s.retail.complete ? '本轮选定范围已扫描' : '公开目录仍分批采集'}；采集 ${time(s.retail.capturedAt || s.retail.generatedAt)}${s.retail.status === 'retained' ? '；更新异常，保留旧报价' : ''}。${s.id === 'cardrush' ? 'NM～NM- 为范围品相，回收需验品；' : ''}只把版本、语言、闪别已核对的 NM${s.id === 'cardrush' ? ' 或 NM～NM-' : ''} 商品纳入差价；目录计数不等于正价差数量。</p>`).join('');
+    $('sourceDetails').innerHTML += payload.stores.filter(s => s.retail).map(s => `<p class="source-detail"><a href="${link(s.retail.url)}" target="_blank" rel="noreferrer">${esc(s.name)} 售价 ↗</a>：已收录 ${fmt(s.retail.quotes)} 条售价，其中有货 ${fmt(s.retail.inStockQuotes)} 条、版本核对 ${fmt(s.retail.verifiedQuotes)} 条。${s.retail.scope === 'inStockPublicDirectory' ? '范围：公开有货目录，含不同品相' : '范围：公开销售目录，含不同品相及缺货商品'}。${s.retail.complete ? '本轮选定范围已扫描' : '公开目录仍分批采集'}；采集 ${time(s.retail.capturedAt || s.retail.generatedAt)}${s.retail.status === 'retained' ? '；更新异常，保留旧报价' : ''}。${s.id === 'cardrush' ? 'NM～NM- 为范围品相，回收需验品；' : ''}只把版本、语言、闪别已核对的 NM${s.id === 'cardrush' ? ' 或 NM～NM-' : ''} 商品纳入差价；目录计数不等于正价差数量。</p>`).join('');
+    const d = payload.meta?.coverageDiagnostics;
+    if (d) {
+      $('sourceDetails').innerHTML += `<p class="source-detail">本次输入覆盖：CK 商品 ${fmt(d.ckFullRows)} 条，其中 ${fmt(d.ckMissingIdentity)} 条版本标识待补；晴屋报价记录 ${fmt(d.hareruyaRows)} 条，其中英文 ${fmt(d.hareruyaEnglishRows)} 条、正回收价 ${fmt(d.hareruyaPositiveBuyRows)} 条。晴屋英文匹配目录中 ${fmt(d.hareruyaVerifiedEnglishRows)} 条已核对版本；所有语言合计 ${fmt(d.hareruyaNmRetailRows)} 条记录带 NM 售价。以上是已收到的商品和报价记录，不代表店铺全量；同版本、多店铺报价和正价差路线的数量各不相同。</p>`;
+      if (opportunities) $('sourceDetails').innerHTML += '<p class="source-detail">CK 买入 → 晴屋回收按 CK 公开 NM 售价的 100% 作为买入成本；仅同版本、同语言、同闪别且回收价高于买入价的组合显示正价差。缺少版本匹配或售价的记录仍保留在回收目录，不冒充可交易价差。</p>';
+      const c = d.hareruyaCatalogCoverage;
+      if (c) $('sourceDetails').innerHTML += `<p class="source-detail">晴屋系列目录：${fmt(c.series)} 个系列、${fmt(c.partitions)} 个分区；${fmt(c.completedWithin24Hours)} 个分区在近 24 小时走到末页，${fmt(c.neverCompletedPartitions)} 个尚未完成首次遍历。当前轮转范围为英文回收目录；累计记录与历史完成次数不能视为当前全店完整覆盖。</p>`;
+    }
     if (!opportunities) {
       $('cardQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.cardQuotes ?? s.displayQuotes ?? 0), 0));
       $('sealedQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.sealedQuotes || 0), 0));
@@ -232,6 +239,11 @@
   }
   function render() {
     $('resultCount').textContent = fmt(result.length);
+    if (opportunities) {
+      const versions = new Set(result.map(r => [r.sale.scryfallId, languageCode(r.sale.language), MarketCore.finishOf(r.sale)].join('|'))).size;
+      const note = document.querySelector('.resultbar .summary-note');
+      if (note) note.textContent = `${fmt(versions)} 个不同版本 · 同一版本可有多条跨店路线`;
+    }
     $('results').innerHTML = result.slice((page - 1) * display.pageSize, page * display.pageSize).map(opportunities ? routeCard : buyCard).join('');
     $('empty').hidden = result.length > 0;
     $('empty').querySelector('strong').textContent = !opportunities && !activeProgress.complete ? '暂未找到符合条件的记录' : '没有符合条件的记录';

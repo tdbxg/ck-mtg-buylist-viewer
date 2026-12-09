@@ -66,12 +66,15 @@ class _Reader:
                 self.more()
 
 
-def snapshot_parts(path, *, chunk_size=65536):
+def snapshot_parts(path, *, chunk_size=65536, array_field='items'):
     """Yield metadata fields and individual ``item`` records; validate EOF.
 
     An ``items_count`` event distinguishes an empty array from a missing array.
+    The selected array field defaults to "items"; CK snapshots use "cards".
     Consumers must exhaust this generator to validate the complete document.
     """
+    if not isinstance(array_field, str) or not array_field or array_field in ('item', 'items_count'):
+        raise ValueError('Invalid snapshot array field')
     with gzip.open(path, 'rt', encoding='utf-8') as stream:
         reader = _Reader(stream, chunk_size=chunk_size)
         reader.take('{')
@@ -82,7 +85,7 @@ def snapshot_parts(path, *, chunk_size=65536):
                 raise ValueError('Invalid or duplicate snapshot field')
             keys.add(key)
             reader.take(':')
-            if key == 'items':
+            if key == array_field:
                 reader.take('[')
                 count = 0
                 while reader.peek() != ']':
@@ -108,13 +111,13 @@ def snapshot_parts(path, *, chunk_size=65536):
         reader.take('}')
         if reader.peek():
             raise ValueError('Unexpected trailing snapshot content')
-        if 'items' not in keys:
-            raise ValueError('Snapshot items array is missing')
+        if array_field not in keys:
+            raise ValueError('Snapshot array is missing: ' + array_field)
 
 
-def snapshot_header(path):
+def snapshot_header(path, *, array_field='items'):
     """Validate the complete JSON and return only metadata plus row count."""
-    header = {key: value for key, value in snapshot_parts(path) if key != 'item'}
+    header = {key: value for key, value in snapshot_parts(path, array_field=array_field) if key != 'item'}
     meta = header.get('meta')
     if isinstance(meta, dict) and meta.get('kind') == 'retail':
         for key in ('rows', 'itemCount'):

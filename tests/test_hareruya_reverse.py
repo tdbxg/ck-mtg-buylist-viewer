@@ -64,11 +64,15 @@ class ReverseTests(unittest.TestCase):
 
     def test_old_foil_star_number_and_nonfoil_print_are_resolved_separately(self):
         row=self.h["items"][0]
-        row.update(variation="【EN】【Foil】《Example/Example Card》[MH2]",collectorNumber="")
+        row.update(variation="【EN】【Foil】《Example/Example Card》[MH2]",collectorNumber="",foil=True)
         normal={**copy.deepcopy(self.ids[fixtures.SID]),"collector_number":"1","finishes":["nonfoil"]}
         foil={**copy.deepcopy(self.ids[fixtures.SID]),"collector_number":"1★","finishes":["foil"]}
         proof={resolution_key(row,"mh2","foil"):{"complete":True,"checkedAt":fixtures.AT,"cards":[normal,foil]}}
         self.assertEqual(hareruya_identity(row,proof,fixtures.AT),(("mh2","1*","foil"),""))
+        row['foil'] = None
+        self.assertEqual(hareruya_identity(row,proof,fixtures.AT),(("mh2","1*","foil"),""))
+        row['foil'] = False
+        self.assertEqual(hareruya_identity(row,proof,fixtures.AT)[1], 'identityMismatch')
 
     def test_retail_must_be_english_and_ck_quote_must_be_current(self):
         self.h["items"][0]["saleStock"]={"JP":{"NM":5}}

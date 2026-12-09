@@ -9,8 +9,10 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 from hareruya_capture import timestamp
+from hareruya_titles import repair_stored_title_names, title_names
+from secret_lair_identity import embedded_print, with_secret_lair_aliases
 
-FIELDS = ("id", "name", "flavor_name", "lang", "set", "collector_number", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
+FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "secretLairAliasEvidence", "lang", "set", "collector_number", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
 
 
 def read_cards(path):
@@ -69,18 +71,35 @@ def acquire(cache_dir, at):
 def build_proofs(cards, hareruya, at, source, source_at):
     from build_hareruya_opportunities import SET_ALIASES, name_key, card_name_keys, resolution_key, without_names
     import re
-    wanted, targets = set(), []
-    for row in hareruya.get("items", []):
+    wanted, targets, alias_targets = set(), [], set()
+    for original_row in hareruya.get("items", []):
+        row = repair_stored_title_names(original_row)
         match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX))?", row.get("set", ""))
         if row.get("language") != "EN" or not match:
             continue
         code = SET_ALIASES.get(match[1], match[1].lower())
+        try:
+            embedded = embedded_print(row)
+        except ValueError:
+            continue
+        if embedded:
+            code = embedded[0]
         wanted.add((name_key(row.get("name")), code))
         if "【EN】" in row.get("variation", ""):
+            try:
+                full_name = title_names(row["variation"], "EN")["name"]
+            except ValueError:
+                full_name = ""
+            if "//" in full_name:
+                # These names only select records to buffer. An alias still
+                # requires the official same-oracle SLD proof and a final
+                # complete-title match on this exact physical printing.
+                alias_targets.update((code, name) for name in
+                                     [row.get("name"), *re.split(r"\s*//\s*", full_name)] if name)
             finish = "foil" if "【foil】" in without_names(row["variation"]).lower() else "nonfoil"
             targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
-    for card in cards:
+    for card in with_secret_lair_aliases(cards, alias_targets):
         if not isinstance(card.get("finishes"), list) or not card.get("lang") or not card.get("set") or not card.get("collector_number"):
             raise ValueError("incomplete bulk print record; uniqueness cannot be established")
         if card.get("lang") != "en":

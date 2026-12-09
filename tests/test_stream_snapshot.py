@@ -53,5 +53,30 @@ class SnapshotStreamTests(unittest.TestCase):
             self.assertEqual(snapshot_header(self.write(json.dumps(good), tmp))['items_count'], 1)
 
 
+class CardArrayStreamingTests(unittest.TestCase):
+    def test_cards_array_stream_preserves_order_and_rejects_late_corruption(self):
+        from build_japan_market import read_ck_snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'ck.json.gz'
+            rows = [
+                {'sku': 1, 'scryfallId': 'a', 'name': 'A', 'foil': None, 'conditions': {'nm_price': 2, 'nm_qty': 0, 'ex_price': 9}, 'cashUsd': None, 'ignored': '🦊'},
+                {'sku': 1, 'scryfallId': 'a', 'name': 'A', 'foil': False, 'qtyBuying': 4},
+            ]
+            data = {'meta': {'generatedAt': '2026-12-06T00:00:00Z'}, 'cards': rows}
+            path.write_bytes(gzip.compress(json.dumps(data, ensure_ascii=False).encode()))
+            parts = list(snapshot_parts(path, array_field='cards', chunk_size=7))
+            self.assertEqual([v for k,v in parts if k=='item'], rows)
+            actual = read_ck_snapshot(path)
+            self.assertEqual(len(actual['cards']), 2)
+            self.assertEqual(actual['cards'][0]['conditions'], {'nm_price': 2, 'nm_qty': 0})
+            self.assertIsNone(actual['cards'][0]['cashUsd'])
+            self.assertNotIn('cashUsd', actual['cards'][1])
+            self.assertNotIn('ignored', actual['cards'][0])
+            self.assertEqual(actual['meta'], data['meta'])
+            # Metadata is not a substitute for a fully validated array.
+            path.write_bytes(gzip.compress(b'{"meta":{},"cards":[{"sku":1},bad]}'))
+            with self.assertRaises(ValueError):read_ck_snapshot(path)
+
+
 if __name__ == '__main__':
     unittest.main()

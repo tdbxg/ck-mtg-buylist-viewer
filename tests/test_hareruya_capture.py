@@ -21,7 +21,58 @@ class CaptureTests(unittest.TestCase):
             with patch.object(refresh_module.legacy, "load_previous", return_value=previous), patch.object(refresh_module.legacy,"OUTPUT",output), \
                  patch.object(refresh_module,"record_refresh"), patch.object(refresh_module,"capture_detail",return_value=previous["items"][0]) as request:
                 refresh_module.refresh(1, 1, 1, False)
-            self.assertFalse(request.call_args.args[2])
+            request.assert_not_called()
+            self.assertEqual(json.loads(output.read_text())["meta"]["versionValidation"]["sourceBlockedUntil"], "2099-01-01T00:00:00Z")
+
+    def test_catalog_cooldown_prevents_promoted_listing_discovery_and_detail_requests(self):
+        previous = {"meta":{"catalogRotation":{"version":2, "cursor":0,
+            "partitions":[{"id":"223", "name":"SL", "nextPage":20}],
+            "blockedUntil":"2099-01-01T00:00:00Z"}}, "items":[]}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "prices.json"
+            with patch.object(refresh_module.legacy, "load_previous", return_value=previous), \
+                 patch.object(refresh_module.legacy,"OUTPUT",output), patch.object(refresh_module,"record_refresh"), \
+                 patch.object(refresh_module.legacy,"fetch") as fetch, patch.object(refresh_module,"capture_catalog") as catalog:
+                self.assertEqual(refresh_module.refresh(0, 1, 0, True), 0)
+            fetch.assert_not_called(); catalog.assert_not_called()
+            saved = json.loads(output.read_text())
+            self.assertEqual(saved["meta"]["catalogRotation"], previous["meta"]["catalogRotation"])
+            self.assertFalse(saved["meta"]["catalogCoverage"]["complete"])
+            self.assertEqual(saved["meta"]["status"], "blocked")
+
+    def test_failed_series_refresh_keeps_old_cursor_and_can_continue_existing_catalog(self):
+        old = {"version":2, "cursor":0, "partitions":[{"id":"223", "name":"SL", "nextPage":20, "completedPasses":4}]}
+        previous = {"meta":{"catalogRotation":old}, "items":[]}
+        calls = []
+        def fetch(url):
+            calls.append(url)
+            return '{"rates":{"CNY":0.04}}' if url == refresh_module.legacy.FX_URL else '<html>maintenance</html>'
+        def catalog(state, pages, at, checkpoint):
+            self.assertEqual(state["partitions"], old["partitions"])
+            return [], state, {"pagesAttempted":0, "pagesCompleted":0, "failures":[]}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "prices.json"
+            with patch.object(refresh_module.legacy, "load_previous", return_value=previous), \
+                 patch.object(refresh_module.legacy,"OUTPUT",output), patch.object(refresh_module,"record_refresh"), \
+                 patch.object(refresh_module.legacy,"fetch",side_effect=fetch), patch.object(refresh_module,"capture_catalog",side_effect=catalog) as capture:
+                refresh_module.refresh(0, 1, 0, True)
+            self.assertEqual(capture.call_count, 1)
+            self.assertIn(refresh_module.DISCOVERY_URL, calls)
+            saved = json.loads(output.read_text())
+            self.assertEqual(saved["meta"]["catalogRotation"]["partitions"], old["partitions"])
+            self.assertIn("series search form missing", saved["meta"]["catalogRotation"]["discovery"]["error"])
+
+    def test_denied_promoted_listing_does_not_fall_through_to_discovery(self):
+        from urllib.error import HTTPError
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "prices.json"
+            with patch.object(refresh_module.legacy, "load_previous", return_value={"meta":{}, "items":[]}), \
+                 patch.object(refresh_module.legacy,"OUTPUT",output), patch.object(refresh_module,"record_refresh"), \
+                 patch.object(refresh_module.legacy,"fetch",side_effect=HTTPError("url", 403, "Forbidden", {}, None)) as fetch, \
+                 patch.object(refresh_module,"capture_catalog") as capture:
+                self.assertEqual(refresh_module.refresh(0, 1, 0, True), 0)
+            self.assertEqual(fetch.call_count, 1); capture.assert_not_called()
+            self.assertTrue(json.loads(output.read_text())["meta"]["versionValidation"]["sourceBlockedUntil"])
 
     def test_legacy_probe_keeps_official_identity_and_existing_sale_evidence(self):
         page = '''<li class="itemList"><a class="itemName" href="/ja/purchase/detail/123?lang=EN">【Foil】(011)《甲/Example Card》[SLD]</a>
