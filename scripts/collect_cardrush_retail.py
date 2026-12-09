@@ -34,6 +34,8 @@ CONDITION_URL = ORIGIN + '/page/2'
 STORE = 'cardrush'
 MAX_BYTES = 8 * 1024 * 1024
 BLOCKED = {401, 403, 429, 451}
+TRANSIENT_HTTP = {500, 502, 504}
+HTTP_RETRY_DELAYS = (10, 30)
 PARSER_REVISION = 2
 SPECIAL = re.compile(r'サージ|テクスチャ|ギャラクシー|ダブルレインボウ|コンフェッティ|フラクチャー|オイルスリック|ネオン|レイズド|ステップアンドコンプリート|ハロー|リップル|マナFOIL|ファセット|surge|textured|galaxy|confetti|fracture|oil.slick|raised|neon|halo|ripple|mana.foil|facet', re.I)
 GRADE = re.compile(r'^\s*(?:\[|〔|【)(NM-?|EX\+?|PLD|HPLD|POOR|SP|MP|HP|LP|M)(?:\]|〕|】)', re.I)
@@ -395,6 +397,8 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
     start_url = ORIGIN + '/product-list' if all_products else START
     scope = 'allPublicProducts' if all_products else 'inStockPublicDirectory'
     started = clock(); last_request = None; pages_this_call = 0
+    http_stats = {'httpRetries': 0, 'transientHttpFailures': 0,
+                  'maxHttpRetriesPerRequest': len(HTTP_RETRY_DELAYS)}
     with (output / 'cardrush-retail.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         db = database(output / 'cardrush-retail.sqlite3')
@@ -428,12 +432,52 @@ def collect(output_dir, max_pages=120, max_seconds=900, min_interval=1, refresh_
                     db.execute('DELETE FROM seen'); db.execute('DELETE FROM pages'); put_state(db, 'scan', scan)
             def request(url, filename):
                 nonlocal last_request
-                if last_request is not None: sleeper(max(0, max(1, min_interval) - (clock() - last_request)))
-                last_request = clock()
-                try: raw = fetcher(url)
-                finally:
-                    if transport is not None:
-                        with db: put_state(db, 'transportLastRun', transport.stats())
+                def save_transport():
+                    with db: put_state(db, 'transportLastRun', {**(transport.stats() if transport is not None else {}), **http_stats})
+                retry_error = None
+                for attempt in range(len(HTTP_RETRY_DELAYS) + 1):
+                    pace_delay = max(0, max(1, min_interval) - (clock() - last_request)) if last_request is not None else 0
+                    if attempt and clock() - started + pace_delay >= max_seconds:
+                        http_stats['lastHttpRetryDecision'] = 'timeBudgetExhausted'
+                        save_transport(); raise retry_error
+                    if last_request is not None: sleeper(pace_delay)
+                    if attempt and clock() - started >= max_seconds:
+                        http_stats['lastHttpRetryDecision'] = 'timeBudgetExhausted'
+                        save_transport(); raise retry_error
+                    last_request = clock()
+                    if attempt: http_stats['httpRetries'] += 1
+                    try:
+                        raw = fetcher(url)
+                        if attempt: http_stats['lastHttpRetryDecision'] = 'recovered'
+                        break
+                    except HTTPError as error:
+                        retry_error = error
+                        http_stats.update(lastHttpStatus=error.code, lastHttpUrl=url)
+                        # Close the failed response before waiting. Only ordinary
+                        # transient server failures qualify; denials and 503 do
+                        # not gain retries or lose their existing cooldown.
+                        error.close()
+                        if error.code not in TRANSIENT_HTTP:
+                            http_stats['lastHttpRetryDecision'] = 'notRetryable'
+                            raise
+                        http_stats['transientHttpFailures'] += 1
+                        if attempt == len(HTTP_RETRY_DELAYS):
+                            http_stats['lastHttpRetryDecision'] = 'attemptsExhausted'
+                            raise
+                        delay = max(HTTP_RETRY_DELAYS[attempt],
+                                    max(1, min_interval) - (clock() - last_request))
+                        if clock() - started + delay >= max_seconds:
+                            http_stats['lastHttpRetryDecision'] = 'timeBudgetExhausted'
+                            raise
+                        http_stats.update(lastHttpRetryDecision='waiting', lastHttpRetryDelaySeconds=delay)
+                        save_transport()
+                        sleeper(delay)
+                        if clock() - started >= max_seconds:
+                            http_stats['lastHttpRetryDecision'] = 'timeBudgetExhausted'
+                            raise
+                        http_stats['lastHttpRetryDecision'] = 'retrying'
+                    finally:
+                        save_transport()
                 if not isinstance(raw, bytes) or len(raw) > MAX_BYTES: raise ValueError('Invalid or oversized source response')
                 captured = utcnow(); atomic(output / filename, raw)
                 atomic_json(output / (filename + '.receipt.json'), {'url': url, 'capturedAt': captured, 'bytes': len(raw), 'sha256': digest(raw)})

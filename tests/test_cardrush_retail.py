@@ -1,4 +1,5 @@
 import gzip
+import io
 import json
 from pathlib import Path
 import sqlite3
@@ -41,6 +42,12 @@ def all_listing(ids, total=None, page=1, changes=None):
 def snapshot(folder):
     import json
     return json.loads(gzip.decompress((Path(folder) / 'cardrush-retail.json.gz').read_bytes()))
+
+
+class FakeClock:
+    def __init__(self): self.now = 0; self.waits = []
+    def __call__(self): return self.now
+    def sleep(self, seconds): self.waits.append(seconds); self.now += seconds
 
 
 class CardRushRetailTests(unittest.TestCase):
@@ -180,6 +187,80 @@ class CardRushRetailTests(unittest.TestCase):
             self.assertEqual((before['saleJpy'], before['capturedAt']), (after['saleJpy'], after['capturedAt']))
             self.assertIn('page=2', result['nextUrl'])
             cr.collect(temp, fetcher=lambda _: self.fail('Cooldown must not request again'), sleeper=lambda _: None)
+
+    def seed_retry_checkpoint(self, temp):
+        cr.collect(temp, max_pages=1, fetcher=lambda url: POLICY if url == cr.CONDITION_URL else listing(range(1, 101), total=101), sleeper=lambda _: None)
+        return snapshot(temp)['items'][0]
+
+    def test_transient_server_errors_retry_same_page_then_commit_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            before = self.seed_retry_checkpoint(temp); clock = FakeClock(); calls = []; bodies = []
+            def fetch(url):
+                calls.append(url)
+                if len(calls) <= 2:
+                    body = io.BytesIO(b'server error'); bodies.append(body)
+                    raise HTTPError(url, [500, 502][len(calls) - 1], 'Server error', {}, body)
+                self.assertTrue(all(body.closed for body in bodies))
+                return listing([101], total=101, page=2)
+            result = cr.collect(temp, fetcher=fetch, sleeper=clock.sleep, clock=clock)
+            self.assertEqual(calls, [cr.START + '&page=2'] * 3)
+            self.assertEqual([x for x in clock.waits if x], [10, 30])
+            self.assertEqual((result['status'], result['pagesCompleted'], result['rows']), ('ok', 2, 101))
+            self.assertEqual(result['transport']['httpRetries'], 2)
+            self.assertEqual(result['transport']['transientHttpFailures'], 2)
+            self.assertEqual(result['transport']['lastHttpRetryDecision'], 'recovered')
+            after = next(r for r in snapshot(temp)['items'] if r['sourceProductId'] == before['sourceProductId'])
+            self.assertEqual(after, before)
+            db = cr.database(Path(temp) / 'cardrush-retail.sqlite3')
+            self.assertEqual(cr.read_state(db, 'transportLastRun'), result['transport']); db.close()
+
+    def test_transient_error_exhaustion_retains_page_cursor_and_closes_responses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            before = self.seed_retry_checkpoint(temp); clock = FakeClock(); calls = []; bodies = []
+            def fetch(url):
+                calls.append(url); body = io.BytesIO(b'gateway timeout'); bodies.append(body)
+                raise HTTPError(url, 504, 'Gateway timeout', {}, body)
+            result = cr.collect(temp, fetcher=fetch, sleeper=clock.sleep, clock=clock)
+            self.assertEqual(calls, [cr.START + '&page=2'] * 3)
+            self.assertTrue(all(body.closed for body in bodies))
+            self.assertEqual((result['status'], result['pagesCompleted'], result['rows']), ('retained', 1, 100))
+            self.assertEqual(result['nextUrl'], cr.START + '&page=2')
+            self.assertEqual(result['transport']['lastHttpRetryDecision'], 'attemptsExhausted')
+            self.assertEqual(result['transport']['httpRetries'], 2)
+            after = snapshot(temp)['items'][0]
+            for key in ['saleJpy', 'quantity', 'capturedAt', 'sourceSha256']: self.assertEqual(after[key], before[key])
+
+    def test_denials_and_503_never_gain_http_retries(self):
+        for code in [401, 403, 429, 451, 503]:
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temp:
+                self.seed_retry_checkpoint(temp); clock = FakeClock(); calls = []; body = io.BytesIO(b'denied')
+                def fetch(url): calls.append(url); raise HTTPError(url, code, 'Unavailable', {}, body)
+                result = cr.collect(temp, fetcher=fetch, sleeper=clock.sleep, clock=clock)
+                self.assertEqual(calls, [cr.START + '&page=2']); self.assertTrue(body.closed)
+                self.assertEqual([x for x in clock.waits if x], [])
+                self.assertEqual(result['transport']['httpRetries'], 0)
+                self.assertEqual(result['transport']['lastHttpRetryDecision'], 'notRetryable')
+                self.assertEqual(bool(result['blockedUntil']), code in cr.BLOCKED)
+
+    def test_retry_stops_before_wait_when_time_budget_would_expire(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.seed_retry_checkpoint(temp); clock = FakeClock(); calls = []
+            def fetch(url): calls.append(url); raise HTTPError(url, 500, 'Server error', {}, io.BytesIO())
+            result = cr.collect(temp, max_seconds=10, fetcher=fetch, sleeper=clock.sleep, clock=clock)
+            self.assertEqual(calls, [cr.START + '&page=2']); self.assertEqual(clock.waits, [])
+            self.assertEqual(result['transport']['httpRetries'], 0)
+            self.assertEqual(result['transport']['lastHttpRetryDecision'], 'timeBudgetExhausted')
+            self.assertEqual(result['pagesCompleted'], 1)
+
+    def test_overslept_retry_does_not_issue_a_request_after_deadline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.seed_retry_checkpoint(temp); clock = FakeClock(); calls = []
+            def fetch(url): calls.append(url); raise HTTPError(url, 500, 'Server error', {}, io.BytesIO())
+            def oversleep(seconds): clock.sleep(seconds + 20)
+            result = cr.collect(temp, max_seconds=20, fetcher=fetch, sleeper=oversleep, clock=clock)
+            self.assertEqual(calls, [cr.START + '&page=2'])
+            self.assertEqual(result['transport']['httpRetries'], 0)
+            self.assertEqual(result['transport']['lastHttpRetryDecision'], 'timeBudgetExhausted')
 
     def test_parser_failure_and_legacy_flag_resume_same_next_page(self):
         for legacy in [False, True]:
