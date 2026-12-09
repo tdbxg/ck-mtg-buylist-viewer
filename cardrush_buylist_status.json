@@ -1,0 +1,10 @@
+{
+  "status": "blocked",
+  "checkedAt": "2026-12-08T19:56:51+00:00",
+  "httpStatus": 403,
+  "error": "HTTPError: HTTP 403: Forbidden",
+  "previousSnapshotPreserved": true,
+  "automaticRetryAllowed": false,
+  "evidence": "https://github.com/tdbxg/ck-mtg-buylist-viewer/actions/runs/48146080803",
+  "note": "Observed existing scheduled capture denial; no automatic alternate route or retry."
+}
