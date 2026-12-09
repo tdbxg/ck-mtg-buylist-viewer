@@ -7,6 +7,13 @@
   function finishOf(row) {
     return row.finish || (row.foil == null ? 'unknown' : row.foil ? 'foil' : 'nonfoil');
   }
+  const SUPPORTED_FINISHES = ['nonfoil', 'foil', 'etched', 'halofoil', 'surgefoil', 'galaxyfoil', 'confettifoil', 'raisedfoil', 'texturedfoil', 'neonink', 'gilded', 'stepandcompleat', 'poolpartyfoil', 'gleaminggold'];
+  function matchesFinish(row, selected) {
+    const finish = finishOf(row);
+    return !selected || (selected === 'special'
+      ? !['nonfoil', 'foil', 'etched', 'unknown', 'not_applicable'].includes(finish)
+      : finish === selected);
+  }
   function quoteFresh(q, hours, now = Date.now()) {
     return !q.failed && fresh(q.capturedAt, hours, now) && (!q.sourceDocumentDate ||
       (/^\d{4}-\d{2}-\d{2}$/.test(q.sourceDocumentDate) && fresh(q.sourceDocumentDate + 'T00:00:00+09:00', hours, now)));
@@ -60,7 +67,9 @@
       && (sale.condition === 'NM' || (sale.condition === 'NM_RANGE' && sale.store === 'cardrush' && sale.retailSource && sale.conditionRaw === 'NM～NM-')) && buy.condition === 'NM' && sale.verified && buy.verified
       && sale.store !== buy.store && sale.scryfallId && sale.scryfallId === buy.scryfallId
       && sale.language && sale.language === buy.language && finishOf(sale) === finishOf(buy)
-      && ['nonfoil', 'foil'].includes(finishOf(sale)));
+      && SUPPORTED_FINISHES.includes(finishOf(sale))
+      && (['nonfoil', 'foil'].includes(finishOf(sale)) || [sale, buy].every(q =>
+        q.treatmentEvidence?.treatment === finishOf(q) && q.treatmentEvidence?.scryfallId === q.scryfallId)));
   }
   function calculate(row, settings, meta, now = Date.now()) {
     const cost = Number(row.sale.priceJpy);
@@ -80,7 +89,7 @@
     if ((row.sale.store === 'ck' || row.buy.store === 'ck') && !fresh(meta.fxSourceAt, 72, now) && !reasons.includes('汇率需更新')) reasons.push('汇率需更新');
     return {cost, receive, fees, net, percent: net / (cost + fees) * 100, reasons, recent: reasons.length === 0};
   }
-  const searchText = row => [row.name, row.rawName, row.nameJa, row.cn, row.set, row.rawSet, row.collectorNumber, row.scryfallId, row.sourceProductId].join(' ').normalize('NFKC').toLowerCase();
+  const searchText = row => [row.name, row.rawName, row.nameJa, row.cn, row.set, row.rawSet, row.collectorNumber, row.scryfallId, row.sourceProductId, row.variant].join(' ').normalize('NFKC').toLowerCase();
   function search(row, query) {
     const text = searchText(row);
     return query.normalize('NFKC').toLowerCase().trim().split(/\s+/).every(part => text.includes(part));
@@ -147,7 +156,7 @@
       },
     };
   }
-  const core = {fresh, quoteFresh, finishOf, productType, languageCode, saleQuantity, stockState, matchesStock, matchesOpportunityFilters, displayPreferences, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
+  const core = {fresh, quoteFresh, finishOf, matchesFinish, SUPPORTED_FINISHES, productType, languageCode, saleQuantity, stockState, matchesStock, matchesOpportunityFilters, displayPreferences, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
   if (typeof module !== 'undefined') module.exports = core;
   if (typeof window !== 'undefined') window.MarketCore = core;
 })();

@@ -21,6 +21,10 @@ from hareruya_movements import SOURCES, epoch
 from hareruya_titles import title_names, repair_stored_title_names
 from secret_lair_identity import (printed_name_aliases, embedded_print, incompatible_promo,
                                   official_variation_aliases, strip_official_variation_names)
+from token_print_identity import (token_print_name_aliases, is_exact_english_token,
+                                  has_explicit_japanese_token_label)
+from print_treatments import (hareruya_treatment, ck_treatment,
+                              official_treatment_supported, scryfall_finish, ck_print_number_conflict)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -58,6 +62,7 @@ REASONS = {
     "ambiguousHareruya": "晴屋存在多个无法区分的版本",
     "notObserved": "未取得当前对应商品报价",
     "specialFinish": "特殊工艺、签名或序列号未能准确对应",
+    "variantUnverified": "版别差异尚未核实",
     "numberMissing": "缺少可核对的收藏编号",
     "setUnknown": "系列代码或特殊版本尚未核实",
     "ambiguousPrint": "同系列同闪别存在多种印刷，不能仅按牌名对齐",
@@ -97,6 +102,7 @@ def name_key(value):
 def card_name_keys(card):
     names = [card.get("name"), card.get("flavor_name")]
     names.extend(printed_name_aliases(card))
+    names.extend(token_print_name_aliases(card))
     for face in card.get("card_faces") or []:
         names.extend([face.get("name"), face.get("flavor_name")])
     if card.get("name") and card.get("flavor_name"):
@@ -142,13 +148,10 @@ def hareruya_identity(row, resolutions=None, at=None):
         for start in range(len(full_parts) - len(stored_parts) + 1)))
     if languages != {"EN"} or not stored_supported:
         return None, "identityMismatch"
-    if SPECIAL.search(markers):
-        return None, "specialFinish"
-    tags = re.findall(r"【([^】]+)】", markers)
-    if any("foil" in t.lower() and t.lower() != "foil" for t in tags):
-        return None, "specialFinish"
-    finish = "foil" if any(t.lower() == "foil" for t in tags) else "nonfoil"
-    if row.get('foil') is not None and row.get('foil') is not (finish == 'foil'):
+    finish = hareruya_treatment(title)
+    if finish is None:
+        return None, "variantUnverified" if '【アルターネイト版】' in markers else "specialFinish"
+    if row.get('foil') is not None and row.get('foil') is not (finish != 'nonfoil'):
         return None, 'identityMismatch'
     raw_set = row.get("set", "")
     match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX))?", raw_set)
@@ -170,12 +173,12 @@ def hareruya_identity(row, resolutions=None, at=None):
     title_number = re.search(r"\((\d+[A-Za-z★*-]*)\)", markers)
     if not title_number:
         entry = (resolutions or {}).get(resolution_key(row, code, finish), {})
-        prints = [c for c in entry.get("cards", []) if finish in c.get("finishes", [])]
+        prints = [c for c in entry.get("cards", []) if official_treatment_supported(c, finish)]
         if entry.get("complete") is True and len(prints) > 1:
             return None, "ambiguousPrint"
         if entry.get("complete") is True and len(prints) == 1 and fresh(entry.get("checkedAt"), at or iso_now(), 168):
             exact = prints[0]
-            if number(exact.get("collector_number")) and exact.get("lang") == "en" and exact.get("set") == code and finish in exact.get("finishes", []) and name_key(row.get("name")) in card_name_keys(exact) and name_key(parsed_names['name']) in card_name_keys(exact) and not exact.get("oversized") and not incompatible_promo(exact, finish, SPECIAL):
+            if number(exact.get("collector_number")) and exact.get("lang") == "en" and exact.get("set") == code and official_treatment_supported(exact, finish) and name_key(row.get("name")) in card_name_keys(exact) and name_key(parsed_names['name']) in card_name_keys(exact):
                 return (code, number(exact.get("collector_number")), finish), ""
         return None, "numberMissing"
     if not collector:
@@ -185,11 +188,32 @@ def hareruya_identity(row, resolutions=None, at=None):
     return (code, collector, finish), ""
 
 
-def ck_key(row):
-    return (str(row.get("scryfallSet", "")).lower(), number(row.get("collectorNumber")), "foil" if row.get("foil") else "nonfoil")
+def ck_key(row, exact=None):
+    return (str(row.get("scryfallSet", "")).lower(), number(row.get("collectorNumber")), ck_treatment(row, exact))
+
+
+def ck_identity_index(cards, identities=None):
+    """Separate proven treatments; unresolved rivals still prevent uniqueness."""
+    index, unknown = defaultdict(list), defaultdict(list)
+    for card in cards:
+        exact = (identities or {}).get(card.get('scryfallId'))
+        if ck_print_number_conflict(card, exact):
+            continue
+        identity = ck_key(card, exact)
+        index[identity].append(card)
+        if identity[2] is None:
+            unknown[identity[:2]].append(card)
+    for identity, candidates in index.items():
+        if identity[2] is None:
+            continue
+        # Unknown can include a contradictory boolean/title. That boolean
+        # cannot narrow its possible finish or prove another SKU unique.
+        candidates.extend(unknown.get(identity[:2], []))
+    return index
 
 
 def compact_retail(raw, metadata, requested, at):
+    requested_physical = {identity[:2] for identity in requested}
     by_sku = {r["sku"]: r for r in metadata["cards"]}
     cards = []
     unmapped = 0
@@ -204,7 +228,10 @@ def compact_retail(raw, metadata, requested, at):
                      "cashUsd": float(decimal(item.get("price_buy"))), "qtyBuying": int(decimal(item.get("qty_buying"))),
                      "edition": item.get("edition", ""), "variation": item.get("variation", ""),
                      "ckName": item.get("name", ""), "ckUrl": urljoin(raw["meta"]["base_url"], item["url"])})
-        if ck_key(card) in requested:
+        # Keep all source finishes for the requested physical printing. The
+        # exact official record is available later for alias-aware grouping;
+        # selecting a finish here would lose literal alternate-name evidence.
+        if ck_key(card)[:2] in requested_physical:
             cards.append(card)
     return {"meta": {"capturedAt": at, "sourceCreatedAtRaw": raw["meta"].get("created_at"),
                      "source": CK_URL, "rawProducts": len(raw["data"]), "unmappedProducts": unmapped}, "cards": cards}
@@ -217,9 +244,8 @@ def ck_variation_markers(card, exact=None):
 
 
 def preliminaries(hareruya, retail, fx, at, resolutions=None, identities=None):
-    index = defaultdict(list)
-    for card in retail.get("cards", []):
-        index[ck_key(card)].append(card)
+    index = ck_identity_index(retail.get('cards', []), identities)
+    observed_physical = {key[:2] for key in index}
     candidates, reasons, counts = [], {}, Counter()
     rate = decimal(fx.get("rates", {}).get("JPY"))
     ck_fresh = fresh(retail.get("meta", {}).get("capturedAt"), at, AGES["ck"])
@@ -240,7 +266,7 @@ def preliminaries(hareruya, retail, fx, at, resolutions=None, identities=None):
             reason = "fxStale"
         matches = index.get(identity, [])
         if not reason and len(matches) != 1:
-            reason = "ambiguousCK" if matches else "notObserved"
+            reason = "ambiguousCK" if matches else "identityMismatch" if identity[:2] in observed_physical else "notObserved"
         if not reason:
             card = matches[0]
             cond = card.get("conditions", {})
@@ -248,7 +274,7 @@ def preliminaries(hareruya, retail, fx, at, resolutions=None, identities=None):
             stock = decimal(cond.get("nm_qty"))
             if price <= 0 or stock <= 0:
                 reason = "nmUnavailable"
-            elif SPECIAL.search(ck_variation_markers(card, (identities or {}).get(card.get('scryfallId')))) or NON_ENGLISH.search(card.get("edition", "") + " " + card.get("variation", "")):
+            elif ck_treatment(card, (identities or {}).get(card.get('scryfallId'))) != identity[2] or NON_ENGLISH.search(card.get("edition", "") + " " + card.get("variation", "")):
                 reason = "identityMismatch"
             elif price * rate >= decimal(row["buy"]["EN"]):
                 reason = "threshold"
@@ -263,6 +289,8 @@ def preliminaries(hareruya, retail, fx, at, resolutions=None, identities=None):
 def names_match_print(row, exact):
     """Both the retained name and complete title need one official proof."""
     row = repair_stored_title_names(row)
+    if has_explicit_japanese_token_label(row.get('variation')) and not is_exact_english_token(exact):
+        return False
     try:
         full_title_name = title_names(row.get('variation'), 'EN')['name']
     except ValueError:
@@ -289,7 +317,7 @@ def count_candidate_identities(parsed, index, identities):
             anchored = (exact and exact.get('name') and exact.get('id') == candidate.get('scryfallId')
                         and exact.get('lang') == 'en'
                         and (exact.get('set'), number(exact.get('collector_number'))) == identity[:2]
-                        and identity[2] in (exact.get('finishes') or []))
+                        and official_treatment_supported(exact, identity[2]))
             if anchored and not names_match_print(row, exact):
                 continue
         counts[identity] += 1
@@ -304,11 +332,17 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), number(exact.get("collector_number"))) != identity[:2]:
         return False
-    if identity[2] not in exact.get("finishes", []):
-        return False
-    if incompatible_promo(exact, identity[2], SPECIAL):
+    if not official_treatment_supported(exact, identity[2]) or ck_treatment(card, exact) != identity[2]:
         return False
     return names_match_print(row, exact)
+
+
+def treatment_evidence(row, card, identity, exact):
+    return {'treatment': identity[2], 'hareruyaTitle': row['variation'],
+            'ckSku': card['sku'], 'ckVariation': card.get('variation', ''),
+            'scryfallId': exact['id'], 'officialFinish': scryfall_finish(identity[2]),
+            'evidenceBasis': 'explicitBothSourcesAndOfficialPhysicalPrint',
+            'officialPromoTypes': exact.get('promo_types') or []}
 
 
 def observation_summary(row, history, at, cost):
@@ -334,9 +368,8 @@ def observation_summary(row, history, at, cost):
 
 
 def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=None):
-    index = defaultdict(list)
-    for card in retail.get("cards", []):
-        index[ck_key(card)].append(card)
+    index = ck_identity_index(retail.get('cards', []), identities)
+    observed_physical = {key[:2] for key in index}
     english = [repair_stored_title_names(row) for row in hareruya.get("items", []) if row.get("language") == "EN"]
     parsed = [(row, *hareruya_identity(row, resolutions, at)) for row in english]
     duplicates = count_candidate_identities(parsed, index, identities)
@@ -351,13 +384,13 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
         matches = index.get(identity, [])
         card, exact = None, None
         if not reason and len(matches) != 1:
-            reason = "ambiguousCK" if matches else "notObserved"
+            reason = "ambiguousCK" if matches else "identityMismatch" if identity[:2] in observed_physical else "notObserved"
         if not reason:
             candidate = matches[0]
             exact = identities.get(candidate.get("scryfallId"))
             if not exact:
                 reason = "identityMissing"
-            elif not valid_print(row, candidate, identity, exact) or SPECIAL.search(ck_variation_markers(candidate, exact)) or NON_ENGLISH.search(candidate.get("edition", "") + " " + candidate.get("variation", "")):
+            elif not valid_print(row, candidate, identity, exact) or NON_ENGLISH.search(candidate.get("edition", "") + " " + candidate.get("variation", "")):
                 reason = "identityMismatch"
             elif duplicates[identity] > 1:
                 reason = "ambiguousHareruya"
@@ -374,7 +407,8 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
         available = buy is not None and buy > 0 and row.get("buyStatus") != "unavailable"
         current = bool(card and price > 0 and stock > 0 and available and quote_status == "current" and ck_current and fx_current)
         markers = without_names(row.get("variation") or "")
-        finish = identity[2] if identity else "special" if SPECIAL.search(markers) else "foil" if "【Foil】" in markers else "nonfoil" if "【EN】" in markers else "unknown"
+        finish = identity[2] if identity else hareruya_treatment(row.get('variation')) or (
+            'special' if 'foil' in markers.lower() or SPECIAL.search(markers) else 'unknown')
         images = (exact.get("image_uris") or (exact.get("card_faces") or [{}])[0].get("image_uris") or {}) if card else {}
         observation = observation_summary(row, history, at, cost)
         sale = decimal(row.get("sale", {}).get("EN", {}).get("NM"))
@@ -415,6 +449,7 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1]['sourceName'] = row.get('sourceName')
             rows[-1]['nameRepairEvidence'] = row['nameRepairEvidence']
         if card:
+            rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
             physical = embedded_print(row)
             if physical:
                 rows[-1]['identityMethod'] = 'explicitOriginalSetCollector'
@@ -444,9 +479,7 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
             continue
         valid.append((row, card, identity, exact))
     by_print = Counter((card["scryfallId"], identity[2]) for row, card, identity, exact in valid)
-    identity_index = defaultdict(list)
-    for card in retail.get('cards', []):
-        identity_index[ck_key(card)].append(card)
+    identity_index = ck_identity_index(retail.get('cards', []), identities)
     parsed = [(row, *hareruya_identity(row, resolutions, at)) for row in hareruya.get('items', [])
               if row.get('language') == 'EN']
     by_identity = count_candidate_identities(parsed, identity_index, identities)
@@ -472,6 +505,7 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "ckCapturedAt": retail["meta"]["capturedAt"], "hareruyaCapturedAt": row["buyCapturedAt"],
                       "image": images.get("normal", ""), "ckUrl": card["ckUrl"],
                       "hareruyaUrl": f"https://www.hareruyamtg.com/ja/purchase/detail/{row['productId']}?lang=EN",
+                      "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
     items.sort(key=lambda r: (-r["spreadJpy"], r["key"]))
     now_by_key = {r["key"]: r for r in items}
@@ -553,7 +587,7 @@ def refresh_resolutions(hareruya, metadata, resolutions, identities, at, limit, 
         code = SET_ALIASES.get(match[1], match[1].lower())
         if (normalized(row.get("name")), code) not in known:
             continue
-        finish = "foil" if any(t.lower() == "foil" for t in re.findall(r"【([^】]+)】", without_names(title))) else "nonfoil"
+        finish = hareruya_treatment(title)
         key = resolution_key(row, code, finish)
         if key in resolutions and fresh(resolutions[key].get("checkedAt"), at, 168):
             continue
@@ -573,7 +607,7 @@ def refresh_resolutions(hareruya, metadata, resolutions, identities, at, limit, 
                 raise ValueError("invalid exact-print search response")
             cards = []
             for card in response["data"]:
-                exact = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")}
+                exact = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")}
                 exact["promo_types"] = card.get("promo_types") or []
                 cards.append(exact)
             return key, {"query": query, "source": url, "checkedAt": iso_now(), "complete": response.get("has_more") is False, "cards": cards}, None
@@ -682,7 +716,7 @@ def refresh(ck_path=None, fx_path=None, no_network=False, resolution_limit=120, 
                 response = fetch_json(COLLECTION_URL, {"identifiers": [{"id": sid} for sid in batch]})
                 for card in response.get("data", []):
                     if card.get("id") in batch:
-                        identities[card["id"]] = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")}
+                        identities[card["id"]] = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")}
                         identities[card["id"]]["promo_types"] = card.get("promo_types") or []
                 write_json(IDENTITIES, identities, zipped=True)
                 time.sleep(0.12)

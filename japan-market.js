@@ -8,7 +8,7 @@
   const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '时间未提供';
   const names = {ck: 'Card Kingdom', hareruya: '晴屋', cardrush: 'Card Rush', bigmagic: 'BIGMAGIC 秋叶原', bigweb_online: 'BIGWEB 线上', toretoku: 'トレトク', dorasuta: '龙星 Dragon Star'};
   const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', other: '其他语言', unknown: '语言待确认'};
-  const finishes = {nonfoil: '非闪', foil: '闪卡', etched: '蚀刻闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
+  const finishes = {nonfoil: '非闪', foil: '普通闪卡', etched: '蚀刻闪', halofoil: 'Halo 光环闪', surgefoil: 'Surge 浪涌闪', galaxyfoil: 'Galaxy 银河闪', confettifoil: 'Confetti 碎纸闪', raisedfoil: 'Raised 浮雕闪', texturedfoil: 'Textured 纹理闪', neonink: 'Neon 霓虹墨', gilded: 'Gilded 镀金闪', stepandcompleat: 'Step-and-Compleat 闪', poolpartyfoil: 'Pool Party 闪', gleaminggold: 'Gleaming Gold 金闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
   const conditions = {NM: 'NM / 美品', NM_RANGE: 'NM～NM- / 需验品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
   const units = {card: '张', box: '盒', pack: '包', set: '套', product: '件', unknown: '件'};
   const DISPLAY_KEY = 'mtg-japan-display-v1';
@@ -33,7 +33,7 @@
     const finish = MarketCore.finishOf(row);
     return ['foil', 'etched', 'special', 'nonfoil', 'unknown'].includes(finish) ? finish : finish === 'not_applicable' ? 'unknown' : 'special';
   };
-  const finishBadge = row => `<span class="tag finish-tag finish-${finishKind(row)}">${esc(({foil: '★ 闪卡', etched: '✦ 蚀刻闪', special: '✧ 特殊工艺', nonfoil: '非闪', unknown: '闪别待核对'})[finishKind(row)])}</span>`;
+  const finishBadge = row => `<span class="tag finish-tag finish-${finishKind(row)}">${esc((finishKind(row) === 'foil' ? '★ ' : finishKind(row) === 'etched' ? '✦ ' : finishKind(row) === 'special' ? '✧ ' : '') + finishName(row))}</span>`;
   const conditionName = value => conditions[value] || value || conditions.unknown;
   const sourceConditionName = quote => {
     const raw = quote.conditionRaw;
@@ -78,7 +78,7 @@
     const image = /^https?:\/\//.test(row.image || '') || /^(?:\.\/)?card-images\//.test(row.image || '') ? row.image : '';
     const set = row.set || row.rawSet;
     const secondary = row.cn ? row.name : row.nameJa && row.nameJa !== row.name ? row.nameJa : '';
-    return `<div class="identity finish-${finishKind(row)}" data-finish="${finishKind(row)}">${image ? `<img class="card-art ${sealed ? 'sealed-art' : ''}" loading="lazy" data-card-src="${esc(image)}" alt="${esc(row.name || row.nameJa || row.rawName)}">` : '<div class="art-placeholder" aria-hidden="true">暂无<br>原图</div>'}<div class="identity-text"><h2>${esc(row.cn || row.name || row.nameJa || row.rawName || '待核对名称')}</h2>${secondary ? `<p class="cn">${esc(secondary)}</p>` : ''}<div class="tags">${set ? `<span class="tag">${esc(String(set).toUpperCase())}${!sealed && row.collectorNumber ? ` #${esc(row.collectorNumber)}` : ''}</span>` : ''}<span class="tag">${esc(languageName(row.language))}</span>${sealed ? `<span class="tag">密封产品 · 按${esc(unitName(row))}报价</span>` : `${finishBadge(row)}<span class="tag">${esc(conditionName(rowCondition(row)))}</span>`}</div>${sealed && row.specification ? `<p class="specification">${esc(row.specification)}</p>` : ''}</div></div>`;
+    return `<div class="identity finish-${finishKind(row)}" data-finish="${finishKind(row)}">${image ? `<img class="card-art ${sealed ? 'sealed-art' : ''}" loading="lazy" data-card-src="${esc(image)}" alt="${esc(row.name || row.nameJa || row.rawName)}">` : '<div class="art-placeholder" aria-hidden="true">暂无<br>原图</div>'}<div class="identity-text"><h2>${esc(row.cn || row.name || row.nameJa || row.rawName || '待核对名称')}</h2>${secondary ? `<p class="cn">${esc(secondary)}</p>` : ''}<div class="tags">${set ? `<span class="tag">${esc(String(set).toUpperCase())}${!sealed && row.collectorNumber ? ` #${esc(row.collectorNumber)}` : ''}</span>` : ''}<span class="tag">${esc(languageName(row.language))}</span>${row.variant ? `<span class="tag">${esc(row.variant)}</span>` : ''}${sealed ? `<span class="tag">密封产品 · 按${esc(unitName(row))}报价</span>` : `${finishBadge(row)}<span class="tag">${esc(conditionName(rowCondition(row)))}</span>`}</div>${sealed && row.specification ? `<p class="specification">${esc(row.specification)}</p>` : ''}</div></div>`;
   }
   function watchButton(id) {
     return `<button class="watch" data-watch="${esc(id)}" aria-pressed="${watched.has(id)}" aria-label="关注此记录">${watched.has(id) ? '★ 已关注' : '☆ 关注'}</button>`;
@@ -219,7 +219,7 @@
     let rows = payload.items.filter(row => matchesQuery(row, tokens));
     if ($('watched').checked) rows = rows.filter(r => watched.has(r.id || r.key));
     if (opportunities) {
-      rows = rows.filter(r => MarketCore.eligibleOpportunity(r) && (!finish || MarketCore.finishOf(r) === finish) && (!buyer || r.buy.store === buyer) && (!$('seller').value || r.sale.store === $('seller').value));
+      rows = rows.filter(r => MarketCore.eligibleOpportunity(r) && MarketCore.matchesFinish(r, finish) && (!buyer || r.buy.store === buyer) && (!$('seller').value || r.sale.store === $('seller').value));
       rows = rows.map(r => ({...r, calculation: MarketCore.calculate(r, settings(), payload.meta)})).filter(r => Number.isFinite(r.calculation.net) && r.calculation.net > numeric('minimum'));
       const filters = {stockFilter: $('stockFilter')?.value || 'all', minStock: numeric('minStock'), language: $('language')?.value || '', minPercent: numeric('minPercent'), maxCost: optionalNumeric('maxCost')};
       rows = rows.filter(r => MarketCore.matchesOpportunityFilters(r, filters, payload.stores));
@@ -230,7 +230,7 @@
     } else {
       const condition = $('condition').value, lang = $('language').value;
       rows = rows.filter(r => MarketCore.productType(r) === category && matchesLanguage(r, lang));
-      rows = rows.map(r => ({...r, quotes: r.quotes.filter(q => (!buyer || q.store === buyer) && (category === 'sealed' || ((!finish || MarketCore.finishOf(q) === finish) && (!condition || (q.condition || 'unknown') === condition))) && (category === 'sealed' || !$('verified').checked || q.verified) && (!$('recent').checked || MarketCore.quoteFresh(q, 24)))})).filter(r => r.quotes.length);
+      rows = rows.map(r => ({...r, quotes: r.quotes.filter(q => (!buyer || q.store === buyer) && (category === 'sealed' || (MarketCore.matchesFinish(q, finish) && (!condition || (q.condition || 'unknown') === condition))) && (category === 'sealed' || !$('verified').checked || q.verified) && (!$('recent').checked || MarketCore.quoteFresh(q, 24)))})).filter(r => r.quotes.length);
       if (category === 'card' && $('multiple').checked) rows = rows.filter(r => new Set(r.quotes.map(q => q.store)).size > 1);
       const max = r => Math.max(...r.quotes.map(q => q.priceJpy));
       rows.sort((a, b) => sort === 'name' ? String(a.name || a.nameJa).localeCompare(String(b.name || b.nameJa)) : sort === 'buyAsc' ? max(a) - max(b) : max(b) - max(a));

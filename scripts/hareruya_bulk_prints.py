@@ -11,8 +11,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 from hareruya_capture import timestamp
 from hareruya_titles import repair_stored_title_names, title_names
 from secret_lair_identity import embedded_print, with_secret_lair_aliases
+from print_treatments import hareruya_treatment
 
-FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "secretLairAliasEvidence", "lang", "set", "collector_number", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
+FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
 
 
 def read_cards(path):
@@ -96,8 +97,9 @@ def build_proofs(cards, hareruya, at, source, source_at):
                 # complete-title match on this exact physical printing.
                 alias_targets.update((code, name) for name in
                                      [row.get("name"), *re.split(r"\s*//\s*", full_name)] if name)
-            finish = "foil" if "【foil】" in without_names(row["variation"]).lower() else "nonfoil"
-            targets.append((row, code, finish))
+            finish = hareruya_treatment(row["variation"])
+            if finish:
+                targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
     for card in with_secret_lair_aliases(cards, alias_targets):
         if not isinstance(card.get("finishes"), list) or not card.get("lang") or not card.get("set") or not card.get("collector_number"):

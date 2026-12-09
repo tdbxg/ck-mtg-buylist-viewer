@@ -134,7 +134,7 @@ assert.equal((html.match(/>非闪</g)||[]).length,1,'shared finish is prominent 
 assert.match(html,/<article class="quote-card finish-nonfoil" data-finish="nonfoil">/);
 assert.match(html,/<span class="tag finish-tag finish-nonfoil">非闪<\/span>/);
 assert.match(html,/<details class="quote-details"><summary>来源与品相<\/summary>/);
-for (const [finish,label] of Object.entries({foil:'★ 闪卡',etched:'✦ 蚀刻闪',special:'✧ 特殊工艺',unknown:'闪别待核对'})) {
+for (const [finish,label] of Object.entries({foil:'★ 普通闪卡',etched:'✦ 蚀刻闪',special:'✧ 特殊工艺',unknown:'闪别待核对'})) {
  const rendered=context.render({...row,finish,quotes:row.quotes.map(q=>({...q,finish}))});
  assert(rendered.includes(`data-finish="${finish}"`));
  assert(rendered.includes(`class="tag finish-tag finish-${finish}">${label}</span>`));
@@ -218,11 +218,11 @@ assert.equal(context.rawCondition({conditionRaw:{id:1,name:'NM'}}),'NM');
 assert.equal(context.rawCondition({conditionRaw:' EX+ '}),'EX+');
 assert.equal(context.rawCondition({conditionRaw:{id:4,web:{unexpected:true}}}),'');
 const html=context.render(row);
-assert.match(html,/NM \/ 美品 · 原店 NM Foil/);assert.match(html,/>★ 闪卡</);
+assert.match(html,/NM \/ 美品 · 原店 NM Foil/);assert.match(html,/>★ 普通闪卡</);
 assert.doesNotMatch(html,/object Object|is_active/);
 context.exportRow(row);nodes.export.click();
 csvBlob.text().then(text=>{
- assert.match(text,/"闪卡","NM \/ 美品","NM Foil"/);
+ assert.match(text,/"普通闪卡","NM \/ 美品","NM Foil"/);
  assert.doesNotMatch(text,/object Object|is_active/);
 }).catch(error=>{console.error(error);process.exitCode=1;});
 """

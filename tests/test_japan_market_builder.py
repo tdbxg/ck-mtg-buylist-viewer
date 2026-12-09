@@ -18,6 +18,30 @@ from collect_japan_shops import parse_bigmagic, resolve
 
 
 class LosslessBuilderTests(unittest.TestCase):
+    def test_final_market_keeps_proven_token_label_but_not_an_ordinary_card(self):
+        for layout, type_line, expected in [('token', 'Token Artifact — Blood', 1),
+                                            ('normal', 'Artifact — Blood', 0)]:
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                fixture = self.fixture()
+                fixture['hareruya_prices_light.json.gz']['items'][1]['name'] = 'Blood Token'
+                fixture['hareruya_opportunity_catalog.json.gz']['items'][0].update(name='Blood Token', set='sld', collectorNumber='2180')
+                fixture['data.json.gz']['cards'] = [{'sku': 'SLD-2180', 'scryfallId': 'exact', 'name': 'Blood',
+                    'foil': False, 'variation': '2180 - Non-Foil', 'conditions': {'nm_price': 1, 'nm_qty': 2},
+                    'ckUrl': 'https://example.test/blood'}]
+                root = Path(tmp)
+                for name, value in fixture.items(): write(name, value, root)
+                catalog = root / 'catalog.jsonl.gz'
+                with gzip.open(catalog, 'wt') as handle:
+                    handle.write(json.dumps({'id': 'exact', 'name': 'Blood', 'set': 'sld', 'collector_number': '2180',
+                        'lang': 'en', 'finishes': ['nonfoil'], 'layout': layout, 'type_line': type_line}) + '\n')
+                refs = identity_references(fixture['data.json.gz']['cards'], catalog, {'exact'})
+                self.assertEqual('tokenEvidence' in refs['exact'], bool(expected))
+                self.assertEqual(name_matches_identity({'scryfallId': 'exact', 'name': 'Blood Token'}, refs), bool(expected))
+                with contextlib.redirect_stdout(io.StringIO()): build(root, root / 'out', catalog_path=catalog)
+                with gzip.open(root / 'out/japan-opportunities.json.gz', 'rt') as handle: rows = json.load(handle)['items']
+                matched = [r for r in rows if r['sale']['store'] == 'ck' and r['buy']['store'] == 'hareruya']
+                self.assertEqual(len(matched), expected)
+
     def test_official_alias_words_do_not_hide_real_ck_finish_markers(self):
         for variation, expected in [('Galaxy Sword', 1), ('Galaxy Sword - Foil Stamped', 0), ('Galaxy Foil', 0)]:
             with self.subTest(variation=variation), tempfile.TemporaryDirectory() as tmp:

@@ -98,7 +98,7 @@ class BulkPrintTests(unittest.TestCase):
         paired = sld['name'] + ' // ' + sld['printed_name']
         row = {'language': 'EN', 'set': 'TDC', 'collectorNumber': '110', 'foil': False,
                'name': sld['name'], 'variation': f'【EN】(110)《{paired}》[TDC]'}
-        candidate = {'scryfallId': tdc['id']}
+        candidate = {'scryfallId': tdc['id'], 'foil': False, 'variation': ''}
         for stored in (sld['name'], paired):
             with self.subTest(stored=stored):
                 row['name'] = stored

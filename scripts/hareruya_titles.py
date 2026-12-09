@@ -1,6 +1,7 @@
 """Read names from retained official titles without changing quote evidence."""
 
 import re
+from token_print_identity import english_name_with_japanese_token_label
 
 
 def title_names(title, language=None):
@@ -24,7 +25,10 @@ def title_names(title, language=None):
         if len(split) == 2 and all(part.strip() for part in split):
             ja, en = (part.strip() for part in split)
         elif len(split) == 1 and markers == {"EN"}:
-            ja, en = "", block.strip()
+            # This is an explicit product-type label, not a general Japanese
+            # transliteration. Final exact-print matching must also prove the
+            # official record is a token before accepting this normalized name.
+            ja, en = "", english_name_with_japanese_token_label(block) or block.strip()
         else:
             raise ValueError("unverified language or incomplete bilingual product name")
         if not re.search(r"[A-Za-z]", en) or re.search(r"[\u3040-\u30ff\u3400-\u9fff]", en):
@@ -56,8 +60,11 @@ def repair_stored_title_names(row, title=None):
     markers = re.sub(r"《[^》]*》", "", title)
     if len(re.findall(r'\((?:[A-Z0-9]{2,5}-)?\d+[A-Za-z★*\-]*\)', markers)) > 1:
         return row
-    ordinary_foil = any(tag.lower() == 'foil' for tag in re.findall(r'【([^】]+)】', markers))
-    if row.get('foil') is not None and row.get('foil') is not ordinary_foil:
+    from print_treatments import hareruya_treatment
+    treatment = hareruya_treatment(title)
+    if treatment is None:
+        return row
+    if row.get('foil') is not None and row.get('foil') is not (treatment != 'nonfoil'):
         return row
     explicit_number = re.search(r"\((\d+[A-Za-z★*\-]*)\)", markers)
     if explicit_number and str(row.get("collectorNumber") or "") != explicit_number[1]:
