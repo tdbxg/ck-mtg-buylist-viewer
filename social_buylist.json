@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-09T04:54:30+00:00",
-    "lastNewPostAt": "2026-12-09T04:54:30+00:00",
-    "lastSuccessfulAt": "2026-12-09T04:54:30+00:00",
+    "lastCheckedAt": "2026-12-09T19:01:54+00:00",
+    "lastNewPostAt": "2026-12-09T19:01:54+00:00",
+    "lastSuccessfulAt": "2026-12-09T19:01:54+00:00",
     "status": "ok",
-    "newItems": 3,
-    "items": 150,
+    "newItems": 2,
+    "items": 152,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-09T04:30:00+00:00",
+    "latestPublishedAt": "2026-12-09T09:00:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-09T04:54:30+00:00",
+        "checkedAt": "2026-12-09T19:01:54+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,21 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2130588262326489185",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130588262326489185",
+      "publishedAt": "2026-12-09T09:00:00+00:00",
+      "collectedAt": "2026-12-09T19:01:54+00:00",
+      "text": "【買取情報】\n✨スタンダードレア土地買取中!!✨\n\n《リバーパイアーの境界》 2,500円買取\n《行き届いた書庫》 2,500円買取\n《轟音の滝》 2,500円買取\n《地底の遺体安置所》 1,800円買取\n\n1枚からお気軽にどうぞ🙌\nスリーブのまま持込OK‼️\n全店同額買取です✨ https://t.co/mzoiGsFjjo",
+      "images": [
+        "https://pbs.twimg.com/media/HZE3qEva8AAvsKE.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2130520312240316634",
       "account": "hareruya_mtg",
@@ -109,6 +124,22 @@
       "text": "【買取情報】\n✨『マジック：ザ・ギャザリング | スター・トレック』シングルカード買取中!!✨\n\n《ジェイムズ・T・カーク船長》 3,500円買取\n《ボーグ・キューブ》 1,200円買取\n《ビバリー・クラッシャー医師》 900円買取\n《科学技官、ミスター・スポック》 800円買取 https://t.co/DeptcyECkd",
       "images": [
         "https://pbs.twimg.com/media/HZAlUkxaYAAHNw3.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2130165481440960964",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130165481440960964",
+      "publishedAt": "2026-12-08T05:00:01+00:00",
+      "collectedAt": "2026-12-09T19:01:54+00:00",
+      "text": "【買取情報】\nネット買取の「えらんで買取」を使えば\nなんと最速で到着から翌銀行営業日にお振込みも可能❗\n\nスピーディーな査定で迅速に査定結果をお伝えします✉️💨\n\nえらんで買取の詳細はこちらから→https://t.co/b359mGOyQE https://t.co/bb9qjOpn11",
+      "images": [
+        "https://pbs.twimg.com/media/HY6G6BsbkAAjqdG.jpg",
+        "https://pbs.twimg.com/media/HY6G65caAAAXFDd.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
