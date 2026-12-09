@@ -17,6 +17,7 @@ from urllib.parse import quote_plus
 from build_hareruya_opportunities import SPECIAL, NON_ENGLISH
 from collect_japan_shops import ALIASES, index_prints, resolve
 from hareruya_bulk_prints import read_cards
+from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key
 from japan_retail import load_snapshots, resolve_cardrush, retail_summary, stock_state
@@ -423,7 +424,7 @@ def validated_partial(path):
 
 
 def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None,
-          bigweb_partial=None, shops_snapshot=None, retail_snapshots=None):
+          bigweb_partial=None, shops_snapshot=None, retail_snapshots=None, cardrush_status=None):
     input_dir = Path(input_dir or ROOT); output_dir = Path(output_dir or input_dir)
     at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     load = lambda name, default=None: read(name, input_dir, default)
@@ -614,6 +615,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                           catalogCoverage={k: bm.get(k) for k in ('reportedItems', 'observedItems', 'scanFinished', 'duplicateItems', 'conflictingItems', 'missingItems')})
                 if bm.get('scanFinished'):
                     bw['coverage'] = '已扫描所有初始公开分页；计数、重复与冲突核对结果另列，不代表全目录完整'
+    next(x for x in sources if x['id'] == 'cardrush').update(source_health(cr['meta'], read(str(cardrush_status)) if cardrush_status else load('cardrush_buylist_status.json', default={}), datetime.fromisoformat(at)))
     all_quotes = defaultdict(list)
     for card in rows:
         for q in card['quotes']: all_quotes[q['store']].append(q)
@@ -675,6 +677,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cardrush-status', type=Path)
     parser.add_argument('--input-dir', type=Path, default=ROOT)
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--bigweb-snapshot', type=Path)
@@ -685,4 +688,4 @@ if __name__ == '__main__':
     parser.add_argument('--retail-snapshot', action='append', type=Path, default=[])
     args = parser.parse_args()
     build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog,
-          args.bigweb_partial, args.shops_snapshot, args.retail_snapshot)
+          args.bigweb_partial, args.shops_snapshot, args.retail_snapshot, args.cardrush_status)

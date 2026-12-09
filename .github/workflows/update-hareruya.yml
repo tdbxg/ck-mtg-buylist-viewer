@@ -162,6 +162,7 @@ jobs:
           git add hareruya_prices.json hareruya_movers.json hareruya_history.json.gz social_buylist.json social_archive.json
           git add hareruya_prices_fast.json.gz hareruya_prices_light.json.gz hareruya_cn.json.gz
           git add cardrush_buylist_raw.json.gz cardrush_buylist_matched.json.gz cardrush_hareruya_compare.json.gz
+          if [ -f cardrush_buylist_status.json ]; then git add cardrush_buylist_status.json; fi
           git add japan_shops_extra.json.gz japan-market.json.gz japan-opportunities.json.gz japan-sources.json
           git add japan-market-manifest.json
           git add -A japan-data

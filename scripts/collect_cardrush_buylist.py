@@ -86,7 +86,7 @@ def fetch_page(page: int) -> tuple[list[dict], int, str]:
     raise RuntimeError(f"page {page} failed after retries: {last_error}")
 
 
-def main() -> int:
+def capture() -> int:
     rows, last_page, updated_at = fetch_page(1)
     if not rows or not 1 <= last_page <= 1000 or not updated_at:
         raise ValueError("Invalid first page; previous Card Rush snapshot retained")
@@ -137,6 +137,30 @@ def main() -> int:
     CHECKPOINT.unlink(missing_ok=True)
     print(json.dumps({"output": str(OUTPUT_RAW.relative_to(ROOT)), "items": len(seen), "bytes": OUTPUT_RAW.stat().st_size}, ensure_ascii=False), flush=True)
     return 0
+
+
+def main() -> int:
+    status_path = ROOT / 'cardrush_buylist_status.json'
+    previous = json.loads(status_path.read_text()) if status_path.exists() else {}
+    if previous.get('status') == 'blocked':
+        print('CARD_RUSH_ACCESS_HELD: prior denial; no automatic request', flush=True)
+        return 1
+    checked = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    try:
+        result = capture()
+    except Exception as error:
+        code = error.code if isinstance(error, HTTPError) else None
+        status = {'status': 'blocked' if code in {401,403,407,429,451} else 'failed',
+                  'checkedAt': checked, 'httpStatus': code,
+                  'error': type(error).__name__ + (': HTTP ' + str(code) if code else ': capture failed'),
+                  'previousSnapshotPreserved': True, 'automaticRetryAllowed': code not in {401,403,407,429,451}}
+        temporary = status_path.with_suffix('.json.tmp')
+        temporary.write_text(json.dumps(status,ensure_ascii=False)+'\n'); temporary.replace(status_path)
+        raise
+    status = {'status':'ok','checkedAt':checked,'httpStatus':200,'previousSnapshotPreserved':False}
+    temporary = status_path.with_suffix('.json.tmp')
+    temporary.write_text(json.dumps(status)+'\n'); temporary.replace(status_path)
+    return result
 
 
 if __name__ == "__main__":
