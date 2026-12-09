@@ -612,7 +612,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             if bigweb_partial:
                 bw.update(status='partial', coverageStatus='partial', coverage='已核实的公开回收报价；全目录扫描及缺口核对仍在进行',
                           capturedAt=bm.get('capturedAt') or bm.get('generatedAt'),
-                          catalogCoverage={k: bm.get(k) for k in ('reportedItems', 'observedItems', 'scanFinished', 'duplicateItems', 'conflictingItems', 'missingItems')})
+                          catalogCoverage={k: bm.get(k) for k in ('reportedItems', 'observedItems', 'scanFinished', 'duplicateItems', 'conflictingItems', 'missingItems', 'reconciliation')})
                 if bm.get('scanFinished'):
                     bw['coverage'] = '已扫描所有初始公开分页；计数、重复与冲突核对结果另列，不代表全目录完整'
     next(x for x in sources if x['id'] == 'cardrush').update(source_health(cr['meta'], read(str(cardrush_status)) if cardrush_status else load('cardrush_buylist_status.json', default={}), datetime.fromisoformat(at)))

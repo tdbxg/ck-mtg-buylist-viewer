@@ -815,7 +815,7 @@ CREATE TABLE IF NOT EXISTS coverage_issues (
 def coverage_url(source_type, page):
     if source_type not in ('mixed', 'sealed'):
         raise ValueError('Unknown coverage scope')
-    # This is the official stable ID ordering, not a guessed cursor endpoint.
+    # Request ID ordering; actual returned ordering and duplicates are audited.
     return page_url('card' if source_type == 'mixed' else 'sealed', page) + '&sortBy=id'
 
 
@@ -879,38 +879,51 @@ class CoverageCollector(Collector):
         self.db.execute('INSERT OR REPLACE INTO coverage_issues VALUES(?,?,?,?,?)',
                         (self.snapshot_id, source_type, page, code, str(detail)))
 
-    def save_coverage_page(self, source_type, page, raw, captured, purpose='scan'):
+    def save_coverage_page(self, source_type, page, raw, captured, purpose='scan', source_url=None):
+        supplemental = purpose.startswith('reconcile:')
+        if source_url is not None and not supplemental:
+            raise ValueError('Custom evidence URL is only valid for reconciliation')
+        source_url = source_url or coverage_url(source_type, page)
+        observation_scope = source_type + ':' + purpose if supplemental else source_type
         digest = hashlib.sha256(raw).hexdigest()
+        if supplemental:
+            saved = self.db.execute('SELECT sha256 FROM coverage_pages WHERE scan_id=? AND source_type=? AND page=? AND purpose=?',
+                                    (self.snapshot_id, source_type, page, purpose)).fetchone()
+            if saved:
+                if saved['sha256'] != digest:
+                    raise ValueError('Reconciliation evidence changed; use a distinct receipt')
+                return
         current = self.coverage_category(source_type)
         try:
             items, meta = parse_coverage_page(raw, page)
         except (CaptureError, ValueError, TypeError, KeyError) as error:
             with self.db:
                 self.db.execute('INSERT INTO coverage_failed_attempts(scan_id,source_type,page,purpose,acquired_at,url,sha256,body_gzip,error) VALUES(?,?,?,?,?,?,?,?,?)',
-                                (self.snapshot_id, source_type, page, purpose, captured, coverage_url(source_type, page), digest, gzip.compress(raw, mtime=0), str(error)))
+                                (self.snapshot_id, source_type, page, purpose, captured, source_url, digest, gzip.compress(raw, mtime=0), str(error)))
                 self.db.execute('INSERT OR REPLACE INTO coverage_pages VALUES(?,?,?,?,?,?,?,?,?,?,?)',
                                 (self.snapshot_id, source_type, page, purpose, captured,
-                                 coverage_url(source_type, page), digest, gzip.compress(raw, mtime=0), 0, 0, str(error)))
+                                 source_url, digest, gzip.compress(raw, mtime=0), 0, 0, str(error)))
                 self.issue(source_type, page, 'invalidPage', str(error))
                 # A bad known page is a recorded hole, not a permanent stop. A
                 # missing first page cannot establish a finite traversal plan.
-                if purpose == 'scan' and current['planned_pages'] is not None:
-                    self.db.execute('UPDATE coverage_categories SET next_page=? WHERE scan_id=? AND source_type=?',
+                if not supplemental and purpose == 'scan' and current['planned_pages'] is not None:
+                    self.db.execute('UPDATE coverage_categories SET next_page=?,rechecked=0 WHERE scan_id=? AND source_type=?',
                                     (page + 1, self.snapshot_id, source_type))
                     return
             raise CaptureError('Cannot establish/recheck coverage scope: ' + str(error)) from error
         with self.db:
             self.db.execute('INSERT OR REPLACE INTO coverage_pages VALUES(?,?,?,?,?,?,?,?,?,?,?)',
                             (self.snapshot_id, source_type, page, purpose, captured,
-                             coverage_url(source_type, page), digest, gzip.compress(raw, mtime=0), 1, len(items), None))
-            self.db.execute('UPDATE coverage_categories SET reported_start=coalesce(reported_start,?),reported_latest=?,planned_pages=coalesce(planned_pages,?),page_size=coalesce(page_size,?) WHERE scan_id=? AND source_type=?',
-                            (meta['count'], meta['count'], meta['pageCount'], meta['perPage'], self.snapshot_id, source_type))
-            if current['reported_start'] is not None and (current['reported_start'] != meta['count'] or current['page_size'] != meta['perPage']):
-                self.issue(source_type, page, 'sourceCountChanged', json.dumps({'initial': current['reported_start'], 'now': meta['count'], 'pageSize': meta['perPage']}))
-            if len(items) != meta['expected'] or meta['current'] != len(items):
-                self.issue(source_type, page, 'rowCountGap', json.dumps({'expected': meta['expected'], 'reportedCurrent': meta['current'], 'returned': len(items)}))
-            if meta['nextPage'] is not (page < meta['pageCount']) or meta['prevPage'] is not (page > 1):
-                self.issue(source_type, page, 'paginationMarkerMismatch', 'Navigation markers disagree with advertised total')
+                             source_url, digest, gzip.compress(raw, mtime=0), 1, len(items), None))
+            if not supplemental:
+                self.db.execute('UPDATE coverage_categories SET reported_start=coalesce(reported_start,?),reported_latest=?,planned_pages=max(coalesce(planned_pages,0),?),page_size=coalesce(page_size,?) WHERE scan_id=? AND source_type=?',
+                                (meta['count'], meta['count'], meta['pageCount'], meta['perPage'], self.snapshot_id, source_type))
+                if current['reported_start'] is not None and (current['reported_start'] != meta['count'] or current['page_size'] != meta['perPage']):
+                    self.issue(source_type, page, 'sourceCountChanged', json.dumps({'initial': current['reported_start'], 'now': meta['count'], 'pageSize': meta['perPage']}))
+                if len(items) != meta['expected'] or meta['current'] != len(items):
+                    self.issue(source_type, page, 'rowCountGap', json.dumps({'expected': meta['expected'], 'reportedCurrent': meta['current'], 'returned': len(items)}))
+                if meta['nextPage'] is not (page < meta['pageCount']) or meta['prevPage'] is not (page > 1):
+                    self.issue(source_type, page, 'paginationMarkerMismatch', 'Navigation markers disagree with advertised total')
             ids = [int(x['id']) for x in items if isinstance(x, dict) and str(x.get('id', '')).isdigit()]
             previous_max = self.db.execute('SELECT max(CAST(product_id AS INTEGER)) FROM coverage_products WHERE scan_id=? AND ' + ('in_mixed' if source_type == 'mixed' else 'in_sealed') + '=1', (self.snapshot_id,)).fetchone()[0]
             if purpose == 'scan' and page > 1 and ids and previous_max is not None and min(ids) <= previous_max:
@@ -937,7 +950,7 @@ class CoverageCollector(Collector):
                 except (CaptureError, ValueError, TypeError, KeyError, AttributeError) as error:
                     product_id = str(item.get('id')) if isinstance(item, dict) and str(item.get('id', '')).isdigit() else None
                     self.db.execute('INSERT INTO coverage_observations VALUES(?,?,?,?,?,?,?)',
-                                    (self.snapshot_id, source_type, page, position, product_id, None, str(error)))
+                                    (self.snapshot_id, observation_scope, page, position, product_id, None, str(error)))
                     if product_id is not None:
                         self.db.execute('UPDATE coverage_products SET conflicted=1 WHERE scan_id=? AND product_id=?', (self.snapshot_id, product_id))
                     continue
@@ -945,17 +958,18 @@ class CoverageCollector(Collector):
                 signature = hashlib.sha256(encoded(identity)).hexdigest()
                 previous = self.db.execute('SELECT * FROM coverage_products WHERE scan_id=? AND product_id=?', (self.snapshot_id, row['id'])).fetchone()
                 self.db.execute('INSERT INTO coverage_observations VALUES(?,?,?,?,?,?,?)',
-                                (self.snapshot_id, source_type, page, position, row['id'], signature, None))
+                                (self.snapshot_id, observation_scope, page, position, row['id'], signature, None))
                 mixed, sealed = int(source_type == 'mixed'), int(source_type == 'sealed')
                 if previous:
-                    duplicate = int(bool(previous['in_mixed'] if mixed else previous['in_sealed']))
+                    duplicate = int(not supplemental and bool(previous['in_mixed'] if mixed else previous['in_sealed']))
                     self.db.execute('UPDATE coverage_products SET conflicted=max(conflicted,?),in_mixed=max(in_mixed,?),in_sealed=max(in_sealed,?),duplicate_count=duplicate_count+? WHERE scan_id=? AND product_id=?',
                                     (int(previous['signature'] != signature), mixed, sealed, duplicate, self.snapshot_id, row['id']))
                 else:
                     invalid_before = self.db.execute('SELECT 1 FROM coverage_observations WHERE scan_id=? AND product_id=? AND error IS NOT NULL LIMIT 1', (self.snapshot_id, row['id'])).fetchone()
                     self.db.execute('INSERT INTO coverage_products VALUES(?,?,?,?,?,?,?,0)',
                                     (self.snapshot_id, row['id'], encoded(row).decode(), signature, int(bool(invalid_before)), mixed, sealed))
-            self.db.execute('UPDATE coverage_categories SET next_page=? WHERE scan_id=? AND source_type=?', (page + 1, self.snapshot_id, source_type))
+            if not supplemental:
+                self.db.execute('UPDATE coverage_categories SET next_page=?,rechecked=0 WHERE scan_id=? AND source_type=?', (page + 1, self.snapshot_id, source_type))
             self.db.execute('UPDATE coverage_scans SET checked_at=? WHERE id=?', (captured, self.snapshot_id))
 
     def coverage_meta(self):
@@ -964,6 +978,8 @@ class CoverageCollector(Collector):
         totals = self.db.execute('SELECT count(*),coalesce(sum(conflicted),0),coalesce(sum(duplicate_count),0),coalesce(sum(in_mixed),0) FROM coverage_products WHERE scan_id=?', (self.snapshot_id,)).fetchone()
         issue_counts = {row[0]: row[1] for row in self.db.execute('SELECT code,count(*) FROM coverage_issues WHERE scan_id=? GROUP BY code', (self.snapshot_id,))}
         invalid = self.db.execute('SELECT count(*) FROM coverage_observations WHERE scan_id=? AND error IS NOT NULL', (self.snapshot_id,)).fetchone()[0]
+        saved_reconciliation = self.db.execute('SELECT value FROM coverage_state WHERE key=?', ('reconciliation:' + self.snapshot_id,)).fetchone()
+        reconciliation = json.loads(saved_reconciliation[0]) if saved_reconciliation else None
         reported = categories['mixed']['reported_latest']
         complete = scan['status'] == 'finished'
         progress = []
@@ -985,7 +1001,7 @@ class CoverageCollector(Collector):
                 'missingItemsMeaning': 'Not observed in this scan; includes unvisited pages while scanFinished=false.',
                 'duplicateItems': self.db.execute('SELECT count(*) FROM coverage_products WHERE scan_id=? AND duplicate_count>0', (self.snapshot_id,)).fetchone()[0],
                 'duplicateObservations': totals[2], 'conflictingItems': totals[1], 'invalidItems': invalid,
-                'issues': issue_counts, 'progress': progress, 'source': PUBLIC, 'apiSource': API,
+                'issues': issue_counts, 'progress': progress, 'reconciliation': reconciliation, 'source': PUBLIC, 'apiSource': API,
                 'sourceUpdatedAt': None, 'error': scan['last_error'],
                 'priceTimeMeaning': 'Original source page acquisition time; not the store price-update time.'}
 
@@ -1110,8 +1126,12 @@ class CoverageCollector(Collector):
                 if not self.coverage_category(scope)['rechecked']:
                     raw, at = self.request_url(coverage_url(scope, 1))
                     self.save_coverage_page(scope, 1, raw, at, 'recheck')
-            with self.db:
-                self.db.execute("UPDATE coverage_scans SET status='finished',finished_at=?,checked_at=? WHERE id=?", (self.timestamp(), self.timestamp(), self.snapshot_id))
+            # A final root recheck can advertise additional pages. Keep this
+            # same scan pending until those pages and a new root recheck finish.
+            if all(self.coverage_category(scope)['next_page'] > self.coverage_category(scope)['planned_pages']
+                   and self.coverage_category(scope)['rechecked'] for scope in ('mixed', 'sealed')):
+                with self.db:
+                    self.db.execute("UPDATE coverage_scans SET status='finished',finished_at=?,checked_at=? WHERE id=?", (self.timestamp(), self.timestamp(), self.snapshot_id))
         except BudgetReached:
             pass
         except (CaptureError, ValueError, TypeError, KeyError, AttributeError) as error:
