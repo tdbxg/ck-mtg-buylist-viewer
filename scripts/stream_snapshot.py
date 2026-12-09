@@ -66,7 +66,7 @@ class _Reader:
                 self.more()
 
 
-def snapshot_parts(path, *, chunk_size=65536, array_field='items'):
+def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=True):
     """Yield metadata fields and individual ``item`` records; validate EOF.
 
     An ``items_count`` event distinguishes an empty array from a missing array.
@@ -75,7 +75,8 @@ def snapshot_parts(path, *, chunk_size=65536, array_field='items'):
     """
     if not isinstance(array_field, str) or not array_field or array_field in ('item', 'items_count'):
         raise ValueError('Invalid snapshot array field')
-    with gzip.open(path, 'rt', encoding='utf-8') as stream:
+    opener = gzip.open if compressed else open
+    with opener(path, 'rt', encoding='utf-8') as stream:
         reader = _Reader(stream, chunk_size=chunk_size)
         reader.take('{')
         keys = set()

@@ -77,6 +77,46 @@ def read_ck_snapshot(path, default=None):
     return result
 
 
+def restore_authoritative_titles(light, path):
+    """Recover metadata omitted by the compact payload from the SAME snapshot.
+
+    Never substitute an old identity proof for a current source title. Require
+    source identity, quotes, inventory and acquisition fields to agree; apply
+    additions only after the entire authoritative stream has been validated.
+    """
+    path = Path(path)
+    if not path.exists(): return light
+    fields = ('name', 'nameJa', 'set', 'collectorNumber', 'foil', 'buy', 'sale',
+              'stock', 'saleStock', 'retailVerified', 'buyCapturedAt', 'capturedAt',
+              'saleCapturedAt', 'captureError', 'saleCaptureError', 'buyUrl', 'saleUrl')
+    wanted = defaultdict(list)
+    for row in light['items']:
+        if row.get('language') == 'EN' and not row.get('variation'):
+            wanted[(str(row['productId']), row['language'])].append(row)
+    additions, seen = {}, set()
+    metadata = None
+    for kind, source in snapshot_parts(path, compressed=False):
+        if kind == 'meta': metadata = source
+        if kind != 'item': continue
+        identity = (str(source.get('productId')), source.get('language'))
+        if identity not in wanted: continue
+        if identity in seen:
+            additions.pop(identity, None)
+            continue
+        seen.add(identity)
+        candidates = wanted[identity]
+        if len(candidates) != 1 or not isinstance(source.get('variation'), str) or not source['variation']: continue
+        if all(candidates[0].get(field) == source.get(field) for field in fields):
+            additions[identity] = source['variation']
+    if (not isinstance(metadata, dict) or not metadata.get('generatedAt')
+            or metadata.get('generatedAt') != light.get('meta', {}).get('generatedAt')):
+        raise ValueError('Authoritative Hareruya title snapshot does not match compact snapshot time')
+    return {**light, 'items': [
+        {**row, 'variation': additions[(str(row['productId']), row['language'])]}
+        if not row.get('variation') and (str(row['productId']), row.get('language')) in additions
+        else row for row in light['items']]}
+
+
 def profile(phase, **counts):
     """Optional phase telemetry only; disabled on normal production runs."""
     if os.environ.get('MTG_BUILD_PROFILE') != '1':
@@ -605,6 +645,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         raise ValueError('Duplicate Japanese shop identity')
     hr = load('hareruya_prices_light.json.gz'); cr = load('cardrush_buylist_raw.json.gz'); matched = load('cardrush_buylist_matched.json.gz')
     catalog = load('hareruya_opportunity_catalog.json.gz'); fx = load('hareruya_ck_fx.json')
+    hr = restore_authoritative_titles(hr, input_dir / 'hareruya_prices.json')
     retained_titles = {str(row['productId']): row.get('hareruyaVariation') for row in catalog['items']}
     hr['items'] = [repair_stored_title_names(row, retained_titles.get(str(row['productId']))) for row in hr['items']]
     del retained_titles

@@ -31,6 +31,16 @@ class SnapshotStreamTests(unittest.TestCase):
             path = self.write('{"items":[],"meta":{"ok":true},"stores":[]}', tmp)
             self.assertEqual(snapshot_header(path)['items_count'], 0)
 
+    def test_explicit_plain_json_keeps_stream_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'source.json'
+            path.write_text('{"items":[{"name":"日本語"}],"meta":{"ok":true}}')
+            parts = list(snapshot_parts(path, compressed=False, chunk_size=3))
+            self.assertEqual([v for k,v in parts if k=='item'], [{'name':'日本語'}])
+            for raw in ['{"items":[]} trailing', '{"items":[{"x":1,"x":2}]}', '{"meta":{}}']:
+                path.write_text(raw)
+                with self.assertRaises(ValueError): list(snapshot_parts(path, compressed=False, chunk_size=3))
+
     def test_invalid_documents_fail_after_full_iteration(self):
         invalid = ['{"items":[]', '{"items":[]} trailing', '{"items":[],}',
                    '{"items":[{},]}', '{"items":[null]}', '{"items":{}}',

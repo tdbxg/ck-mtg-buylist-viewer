@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from build_japan_market import build, key, normalize, write, newer_ck_quote
+from build_hareruya_frontend_payload import trim_item
 import test_japan_market_builder as fixtures
 
 
@@ -135,6 +136,53 @@ class TreatmentMarketTests(unittest.TestCase):
                 routes = [r for r in routes if r['sale']['store'] == 'hareruya' and r['buy']['store'] == 'ck']
                 self.assertEqual(len(routes), 1 if case == 'unchanged' else 0)
                 if routes: self.assertEqual(routes[0]['finish'], 'etched')
+
+    def test_actual_compact_payload_recovers_same_snapshot_title_on_both_trade_sides(self):
+        for case in ['same', 'different_name', 'different_set', 'different_collector', 'different_foil',
+                     'different_buy', 'different_stock', 'different_time', 'duplicate_source', 'conflicting_existing_title']:
+            with self.subTest(case=case):
+                data, official = self.fixture()
+                row = data['hareruya_prices_light.json.gz']['items'][1]
+                row.update(retailVerified=True, sale={'EN': {'NM': 1}}, saleStock={'EN': {'NM': 3}},
+                           saleCapturedAt='2026-12-09T00:00:00Z')
+                data['data.json.gz']['cards'][0].update(foil=False, cashUsd=10, qtyBuying=5)
+                full = copy.deepcopy(data['hareruya_prices_light.json.gz'])
+                full['meta']['generatedAt'] = '2026-12-09T00:00:00Z'
+                light = {'meta': copy.deepcopy(full['meta']), 'items': [trim_item(r) for r in full['items']]}
+                self.assertNotIn('variation', light['items'][1])
+                source = full['items'][1]
+                patches = {'different_name': {'name': 'Another Card'}, 'different_set': {'set': 'SLC'},
+                    'different_collector': {'collectorNumber': '590'}, 'different_foil': {'foil': False},
+                    'different_buy': {'buy': {'EN': 1}}, 'different_stock': {'saleStock': {'EN': {'NM': 99}}},
+                    'different_time': {'saleCapturedAt': '2026-12-08T00:00:00Z'}}
+                source.update(patches.get(case, {}))
+                if case == 'duplicate_source': full['items'].append(copy.deepcopy(source))
+                if case == 'conflicting_existing_title': light['items'][1]['variation'] = source['variation'].replace('エッチング・Foil', 'Foil')
+                data['hareruya_prices.json'] = full
+                data['hareruya_prices_light.json.gz'] = light
+                out = self.render(data, official)
+                routes = out['japan-opportunities.json.gz']['items']
+                forward = [r for r in routes if r['sale']['store'] == 'ck' and r['buy']['store'] == 'hareruya']
+                reverse = [r for r in routes if r['sale']['store'] == 'hareruya' and r['buy']['store'] == 'ck']
+                self.assertEqual(len(forward), 1 if case == 'same' else 0)
+                self.assertEqual(len(reverse), 1 if case == 'same' else 0)
+
+    def test_corrupt_or_mismatched_full_title_snapshot_cannot_publish_partial_recovery(self):
+        from build_japan_market import restore_authoritative_titles
+        data, _ = self.fixture()
+        full = data['hareruya_prices_light.json.gz']
+        light = {'meta': copy.deepcopy(full['meta']), 'items': [trim_item(r) for r in full['items']]}
+        before = copy.deepcopy(light)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'full.json'
+            path.write_text(json.dumps(full)+' invalid tail')
+            with self.assertRaises(ValueError): restore_authoritative_titles(light, path)
+            path.write_text(json.dumps(full))
+            with self.assertRaises(ValueError): restore_authoritative_titles(light, path)
+            full['meta']['generatedAt'] = 'different-source-time'
+            path.write_text(json.dumps(full))
+            with self.assertRaises(ValueError): restore_authoritative_titles(light, path)
+        self.assertEqual(light, before)
 
     def test_both_explicit_halo_labels_support_missing_promo_flag_but_not_a_conflict(self):
         for promos, expected in [([], 1), (['halofoil'], 1), (['galaxyfoil'], 0)]:
