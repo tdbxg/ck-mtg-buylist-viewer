@@ -2,6 +2,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import gzip
+import re
+import shlex
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +58,66 @@ class PublicationTests(unittest.TestCase):
     def test_queued_workflow_checks_out_latest_main(self):
         workflow = (ROOT / ".github/workflows/update-buylist.yml").read_text()
         self.assertIn("ref: main", workflow)
+
+    def test_ck_update_publishes_only_its_own_outputs(self):
+        workflow = (ROOT / '.github/workflows/update-buylist.yml').read_text()
+        staged = {name for line in re.findall(r'^          git add (.+)$', workflow, re.M)
+                  for name in shlex.split(line)}
+        self.assertEqual(staged, {
+            'data.json.gz', 'data_fast.json.gz', 'movers.json', 'last_update.json',
+            'exports/ck_buylist_top5000.csv', 'exports/ck_buylist_fast_high_recent.csv',
+            'exports/ck_buylist_full.csv.gz', 'exports/manifest.json', 'watch/catalog.json.gz',
+        })
+        self.assertFalse('python scripts/build_hareruya_opportunities.py' in workflow,
+                         'CK must not build a competing shared Hareruya snapshot')
+        self.assertIn('python -m unittest discover -s tests -q', workflow)
+        self.assertIn('CK_NATIVE_CAPTURE_ENABLED:', workflow)
+        self.assertIn('fetch-depth: 600', workflow)
+        self.assertIn('filter: blob:none', workflow)
+
+    def test_workflow_preserves_concurrent_hareruya_catalog_and_publishes_ck(self):
+        workflow = (ROOT / '.github/workflows/update-buylist.yml').read_text()
+        staged = [name for line in re.findall(r'^          git add (.+)$', workflow, re.M)
+                  for name in shlex.split(line)]
+        shared = 'hareruya_opportunity_catalog.json.gz'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote, ck, other = (root / name for name in ('remote.git', 'ck', 'other'))
+            subprocess.run(['git', 'init', '--bare', '--initial-branch=main', str(remote)],
+                           check=True, capture_output=True)
+            self.git(root, 'clone', str(remote), str(ck))
+            self.git(ck, 'config', 'user.name', 'Test')
+            self.git(ck, 'config', 'user.email', 'test@example.invalid')
+            for name in set(staged) | {shared}:
+                path = ck / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(gzip.compress(b'baseline') if name.endswith('.gz') else b'baseline')
+            self.git(ck, 'add', '.')
+            self.git(ck, 'commit', '-m', 'baseline')
+            self.git(ck, 'push', 'origin', 'main')
+            self.git(root, 'clone', str(remote), str(other))
+            (ck / 'data.json.gz').write_bytes(gzip.compress(b'fresh CK capture'))
+            if 'python scripts/build_hareruya_opportunities.py\n' in workflow:
+                (ck / shared).write_bytes(gzip.compress(b'old shared builder output'))
+            self.git(ck, 'add', *staged)
+            self.git(ck, 'commit', '-m', 'CK projection')
+            (other / shared).write_bytes(gzip.compress(b'new catalog with quote age gates removed'))
+            self.commit(other, 'hareruya-opportunities.js', 'new frontend rules\n')
+            self.git(other, 'add', shared)
+            self.git(other, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                     'commit', '-m', 'preserve new Hareruya catalog')
+            self.git(other, 'push', 'origin', 'main')
+            expected_catalog = self.git(other, 'rev-parse', 'HEAD:' + shared)
+            result = subprocess.run([sys.executable, str(ROOT / 'scripts/publish_snapshot.py')],
+                                    cwd=ck, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-2500:])
+            self.git(other, 'fetch', 'origin')
+            self.assertEqual(self.git(other, 'rev-parse', 'origin/main:' + shared), expected_catalog)
+            self.assertEqual(self.git(other, 'show', 'origin/main:hareruya-opportunities.js'),
+                             'new frontend rules')
+            raw = subprocess.run(['git', '-C', str(other), 'show', 'origin/main:data.json.gz'],
+                                 check=True, capture_output=True).stdout
+            self.assertEqual(gzip.decompress(raw), b'fresh CK capture')
 
 
 if __name__ == "__main__":
