@@ -72,7 +72,8 @@ def read_cache_header(path):
         return json.loads(db.execute("SELECT value FROM metadata WHERE name='header'").fetchone()[0])
 
 def price_graph(cache, ck, recent, fx, db, *, at=None):
-    from build_japan_market import fresh, opportunity
+    from build_japan_market import (fresh, opportunity, ck_hareruya_comparison,
+        ck_hareruya_price_eligible, CK_HARERUYA_COMPARISON_MIN_RATIO)
     if cache.get('version') != VERSION:
         raise IdentityChanged('Unsupported comparison cache')
     lookup = []
@@ -88,7 +89,7 @@ def price_graph(cache, ck, recent, fx, db, *, at=None):
     rate = float(fx['rates']['JPY'])
     if not math.isfinite(rate) or rate <= 0: raise ValueError('Invalid exchange rate')
     fx_fresh = fresh(fx.get('sourceAt'),at,72)
-    items=[]
+    items=[]; comparisons=[]
     def add(card,sale,buy):
         row=opportunity(card,sale,buy,at,fx_fresh)
         if row: items.append(row)
@@ -111,17 +112,21 @@ def price_graph(cache, ck, recent, fx, db, *, at=None):
         if not all(math.isfinite(float(price)) for price in (sale_price,buy_price)):
             raise ValueError('Invalid CK quote')
         sale_possible=sale_price>0 and maximum is not None and maximum>round(sale_price*rate,4)
+        near_possible=sale_price>0 and maximum is not None and ck_hareruya_price_eligible(round(sale_price*rate,4),maximum)
         buy_possible=buy_price>0 and row.get('qtyBuying',0)>0 and minimum is not None and minimum<round(buy_price*rate,4)
-        if not (sale_possible or buy_possible): continue
+        if not (sale_possible or buy_possible or near_possible): continue
         payload=db.execute('SELECT payload FROM templates WHERE id=?',(template_id,)).fetchone()[0]
         template=json.loads(zlib.decompress(payload));selected+=1
         def quote(price, quantity):
             return {**template['offer'],'priceJpy':round(float(price)*rate,4),
                     'originalPrice':float(price),'quantity':quantity,
                     'capturedAt':observed,'sourceTimeRaw':source_time}
-        if sale_possible:
+        if sale_possible or near_possible:
             sale=quote(sale_price,condition.get('nm_qty'))
-            for buy in template['buys']: add(template['card'],sale,buy)
+            for buy in template['buys']:
+                if sale_possible: add(template['card'],sale,buy)
+                comparison=ck_hareruya_comparison(template['card'],sale,buy,at,fx_fresh)
+                if comparison: comparisons.append(comparison)
         if buy_possible:
             buy=quote(buy_price,row['qtyBuying'])
             sellers=defaultdict(list)
@@ -130,13 +135,16 @@ def price_graph(cache, ck, recent, fx, db, *, at=None):
                 if len(group)!=1 and not all(q.get('retailSource') for q in group): continue
                 for sale in group: add(template['card'],sale,buy)
     items.sort(key=lambda row:-row['grossJpy'])
+    comparisons.sort(key=lambda row:-row['grossJpy'])
     meta={**cache['meta'],'generatedAt':at,'opportunities':len(items),'usdJpy':rate,
           'fxSourceAt':fx.get('sourceAt'),'ckObservedAt':ck['meta']['generatedAt'],
           'ckSourceTimeRaw':ck['meta'].get('cardKingdomCreatedAt'),
           'ckRecentObservedAt':recent['meta'].get('capturedAt'),
           'ckRecentSourceTimeRaw':recent['meta'].get('sourceCreatedAtRaw'),
-          'sourceSnapshotGeneratedAt':cache['meta']['generatedAt'],'calculationMode':'verifiedCkReprice'}
-    return {'meta':meta,'stores':cache['stores'],'items':items}
+          'sourceSnapshotGeneratedAt':cache['meta']['generatedAt'],'calculationMode':'verifiedCkReprice',
+          'ckHareruyaComparisonMinRatio':CK_HARERUYA_COMPARISON_MIN_RATIO,
+          'ckHareruyaComparisonRows':len(comparisons)}
+    return {'meta':meta,'stores':cache['stores'],'items':items,'ckHareruyaComparisons':comparisons}
 
 def reprice(cache_path,input_dir,output,*,at=None):
     from build_japan_market import read_ck_snapshot, write

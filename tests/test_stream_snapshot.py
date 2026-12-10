@@ -31,6 +31,29 @@ class SnapshotStreamTests(unittest.TestCase):
             path = self.write('{"items":[],"meta":{"ok":true},"stores":[]}', tmp)
             self.assertEqual(snapshot_header(path)['items_count'], 0)
 
+    def test_auxiliary_arrays_are_individually_streamed_with_independent_counts(self):
+        data={'ckHareruyaComparisons':[{'name':'日本語','grossJpy':-0.25},{'id':2}],
+              'items':[{'id':1}],'meta':{'ok':True}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path=self.write(json.dumps(data,ensure_ascii=False),tmp)
+            for size in range(1,13):
+                parts=list(snapshot_parts(path,chunk_size=size,auxiliary_arrays=('ckHareruyaComparisons',)))
+                self.assertEqual([v for k,v in parts if k=='ckHareruyaComparisons_item'],data['ckHareruyaComparisons'])
+                self.assertIn(('items_count',1),parts)
+                self.assertIn(('ckHareruyaComparisons_count',2),parts)
+            header=snapshot_header(path,auxiliary_arrays=iter(['ckHareruyaComparisons']))
+            self.assertEqual(header,{'items_count':1,'ckHareruyaComparisons_count':2,'meta':{'ok':True}})
+
+    def test_auxiliary_array_corruption_and_event_name_collisions_fail_closed(self):
+        bad=['{"items":[],"extra":[null]}','{"items":[],"extra":[{},]}',
+             '{"items":[],"extra":[{"id":1,"id":2}]}','{"items":[],"extra":[],"extra":[]}',
+             '{"items":[],"extra":[],"extra_count":0}']
+        with tempfile.TemporaryDirectory() as tmp:
+            for raw in bad:
+                with self.subTest(raw=raw),self.assertRaises(ValueError):
+                    list(snapshot_parts(self.write(raw,tmp),chunk_size=3,auxiliary_arrays=('extra',)))
+            self.assertEqual(snapshot_header(self.write('{"items":[]}',tmp),auxiliary_arrays=('extra',)),{'items_count':0})
+
     def test_explicit_plain_json_keeps_stream_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'source.json'

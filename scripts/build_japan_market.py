@@ -15,6 +15,7 @@ its failure never removes a positive public quote from the Japan listings.
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from itertools import chain
 import gzip
 import hashlib
@@ -423,7 +424,27 @@ def newer_ck_quote(row, old_meta, recent, recent_meta, reference=None):
     return row, observed, source_time
 
 
-def opportunity(card, sale, buy, at, fx_fresh):
+CK_HARERUYA_COMPARISON_MIN_RATIO = 0.95
+
+
+def ck_hareruya_price_eligible(sale_price, buy_price):
+    """Compare published four-decimal JPY amounts without boundary rounding."""
+    try:
+        sale_value, buy_value = Decimal(str(sale_price)), Decimal(str(buy_price))
+        return (sale_value.is_finite() and buy_value.is_finite() and sale_value > 0
+                and buy_value > 0 and buy_value * 100 >= sale_value * 95)
+    except (InvalidOperation, ValueError, TypeError):
+        return False
+
+
+def ck_hareruya_comparison(card, sale, buy, at, fx_fresh):
+    return opportunity(card, sale, buy, at, fx_fresh, ck_hareruya_near_cost=True)
+
+
+def opportunity(card, sale, buy, at, fx_fresh, *, ck_hareruya_near_cost=False):
+    if ck_hareruya_near_cost and (sale.get('store') != 'ck' or buy.get('store') != 'hareruya'
+            or any(q.get('language') != 'EN' or q.get('condition') != 'NM' for q in (sale, buy))):
+        return None
     if any(q.get('quoteConflict') or q.get('opportunityExcludedReason') == 'conflictingQuotes' for q in (sale, buy)):
         return None
     if any(x.get('productType') != 'card' for x in (card, sale, buy)): return None
@@ -452,7 +473,9 @@ def opportunity(card, sale, buy, at, fx_fresh):
                for k in ('category', 'scryfallId', 'finish')): return None
     range_grade = sale['condition'] == 'NM_RANGE' and sale['store'] == 'cardrush' and sale.get('retailSource') is True and sale.get('conditionRaw') == 'NM～NM-'
     if (sale['condition'] != 'NM' and not range_grade) or buy['condition'] != 'NM': return None
-    if sale['priceJpy'] <= 0 or buy['priceJpy'] <= sale['priceJpy']: return None
+    if ck_hareruya_near_cost:
+        if not ck_hareruya_price_eligible(sale['priceJpy'], buy['priceJpy']): return None
+    elif sale['priceJpy'] <= 0 or buy['priceJpy'] <= sale['priceJpy']: return None
     reasons = []
     for label, offer in [('售价', sale), ('回收价', buy)]:
         hours = 6 if offer['store'] == 'ck' else 24
@@ -1770,6 +1793,7 @@ def _build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progres
     ck.pop('cards'); recent_ck.pop('cards')
     profile('ck_join_ready', cards=len(cards))
     opportunities = []
+    ck_hareruya_comparisons = []
     for identity, offers in sales.items():
         sellers = defaultdict(list)
         for q in offers: sellers[q['store']].append(q)
@@ -1781,10 +1805,13 @@ def _build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progres
                 for buy in buys.get(identity, []):
                     result = opportunity(cards[identity], sale, buy, at, fresh(fx.get('sourceAt'), at, 72))
                     if result: opportunities.append(result)
+                    comparison = ck_hareruya_comparison(cards[identity], sale, buy, at, fresh(fx.get('sourceAt'), at, 72))
+                    if comparison: ck_hareruya_comparisons.append(comparison)
                     if result and cache_state is not None and sale['store'] != 'ck' and buy['store'] != 'ck':
                         cache_writer.add_static({'card': {k: v for k, v in cards[identity].items()
                             if k != 'quotes' and not k.startswith('_')}, 'sale': sale, 'buy': buy})
     opportunities.sort(key=lambda x: -x['grossJpy'])
+    ck_hareruya_comparisons.sort(key=lambda x: -x['grossJpy'])
     profile('opportunities_ready', opportunities=len(opportunities))
     for published_card in cards.values():
         published_card.pop('_sldExactSource', None)
@@ -1849,6 +1876,8 @@ def _build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progres
             'additionalRetailQuotes': retail_count,
             'additionalRetailMatched': retail_matched, 'coverageDiagnostics': coverage_diagnostics}
     meta.update(bigwebSnapshotId=bigweb.get('meta', {}).get('snapshotId'), bigwebCompletedAt=bigweb.get('meta', {}).get('completedAt'))
+    meta.update(ckHareruyaComparisonMinRatio=CK_HARERUYA_COMPARISON_MIN_RATIO,
+                ckHareruyaComparisonRows=len(ck_hareruya_comparisons))
     meta.update(bigwebCoverage=bigweb.get('meta', {}).get('coverage'), bigwebComplete=bool(bigweb.get('meta', {}).get('complete') is True or bigweb.get('meta', {}).get('coverage') == 'completePublicDirectory'))
     meta.update(identityNameMismatchesExcluded=identity_mismatches, sourceCnCorrected=cn_corrected, sourceCnOmitted=cn_omitted)
     shards = []
@@ -1873,7 +1902,8 @@ def _build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progres
     profile('shards_written', shards=len(shards))
     manifest = {'schemaVersion': 2, 'meta': meta, 'stores': sources, 'shards': shards}
     write('japan-market.json.gz', {'meta': meta, 'stores': sources, 'items': rows}, output_dir)
-    write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities}, output_dir)
+    write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities,
+          'ckHareruyaComparisons': ck_hareruya_comparisons}, output_dir)
     write('japan-sources.json', {'meta': meta, 'stores': sources}, output_dir)
     write('japan-market-manifest.json', manifest, output_dir)
     if cache_state is not None:

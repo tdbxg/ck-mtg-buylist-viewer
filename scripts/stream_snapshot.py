@@ -66,7 +66,7 @@ class _Reader:
                 self.more()
 
 
-def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=True):
+def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=True, auxiliary_arrays=()):
     """Yield metadata fields and individual ``item`` records; validate EOF.
 
     An ``items_count`` event distinguishes an empty array from a missing array.
@@ -75,6 +75,13 @@ def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=Tr
     """
     if not isinstance(array_field, str) or not array_field or array_field in ('item', 'items_count'):
         raise ValueError('Invalid snapshot array field')
+    auxiliary_arrays = tuple(auxiliary_arrays)
+    reserved = {'item', 'items_count'}
+    if any(not isinstance(name, str) or not name or name == array_field or name in reserved for name in auxiliary_arrays):
+        raise ValueError('Invalid auxiliary snapshot array field')
+    for name in auxiliary_arrays: reserved.update((name + '_item', name + '_count'))
+    if len(set(auxiliary_arrays)) != len(auxiliary_arrays) or any(name in reserved for name in auxiliary_arrays):
+        raise ValueError('Conflicting auxiliary snapshot array field')
     opener = gzip.open if compressed else open
     with opener(path, 'rt', encoding='utf-8') as stream:
         reader = _Reader(stream, chunk_size=chunk_size)
@@ -82,11 +89,11 @@ def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=Tr
         keys = set()
         while reader.peek() != '}':
             key = reader.value()
-            if not isinstance(key, str) or key in keys or key in ('item', 'items_count'):
+            if not isinstance(key, str) or key in keys or key in reserved:
                 raise ValueError('Invalid or duplicate snapshot field')
             keys.add(key)
             reader.take(':')
-            if key == array_field:
+            if key == array_field or key in auxiliary_arrays:
                 reader.take('[')
                 count = 0
                 while reader.peek() != ']':
@@ -94,14 +101,14 @@ def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=Tr
                     if not isinstance(item, dict):
                         raise ValueError('Snapshot item must be an object')
                     count += 1
-                    yield 'item', item
+                    yield 'item' if key == array_field else key + '_item', item
                     if reader.peek() == ']':
                         break
                     reader.take(',')
                     if reader.peek() == ']':
                         raise ValueError('Trailing comma in snapshot items')
                 reader.take(']')
-                yield 'items_count', count
+                yield 'items_count' if key == array_field else key + '_count', count
             else:
                 yield key, reader.value()
             if reader.peek() == '}':
@@ -116,9 +123,11 @@ def snapshot_parts(path, *, chunk_size=65536, array_field='items', compressed=Tr
             raise ValueError('Snapshot array is missing: ' + array_field)
 
 
-def snapshot_header(path, *, array_field='items'):
+def snapshot_header(path, *, array_field='items', auxiliary_arrays=()):
     """Validate the complete JSON and return only metadata plus row count."""
-    header = {key: value for key, value in snapshot_parts(path, array_field=array_field) if key != 'item'}
+    auxiliary_arrays = tuple(auxiliary_arrays)
+    ignored = {'item', *(name + '_item' for name in auxiliary_arrays)}
+    header = {key: value for key, value in snapshot_parts(path, array_field=array_field, auxiliary_arrays=auxiliary_arrays) if key not in ignored}
     meta = header.get('meta')
     if isinstance(meta, dict) and meta.get('kind') == 'retail':
         for key in ('rows', 'itemCount'):
