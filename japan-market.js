@@ -171,7 +171,10 @@
       $('sourceDetails').innerHTML += `<p class="source-detail">本次输入覆盖：CK 商品 ${fmt(d.ckFullRows)} 条，其中 ${fmt(d.ckMissingIdentity)} 条版本标识待补；晴屋报价记录 ${fmt(d.hareruyaRows)} 条，其中英文 ${fmt(d.hareruyaEnglishRows)} 条、正回收价 ${fmt(d.hareruyaPositiveBuyRows)} 条。晴屋英文匹配目录中 ${fmt(d.hareruyaVerifiedEnglishRows)} 条已核对版本；所有语言合计 ${fmt(d.hareruyaNmRetailRows)} 条记录带 NM 售价。以上是已收到的商品和报价记录，不代表店铺全量；同版本、多店铺报价和正价差路线的数量各不相同。</p>`;
       if (opportunities) $('sourceDetails').innerHTML += '<p class="source-detail">CK 买入 → 晴屋回收按 CK 公开 NM 售价的 100% 作为买入成本；仅同版本、同语言、同闪别且回收价高于买入价的组合显示正价差。缺少版本匹配或售价的记录仍保留在回收目录，不冒充可交易价差。</p>';
       const c = d.hareruyaCatalogCoverage;
-      if (c) $('sourceDetails').innerHTML += `<p class="source-detail">晴屋系列目录：${fmt(c.series)} 个系列、${fmt(c.partitions)} 个分区；${fmt(c.completedWithin24Hours)} 个分区在近 24 小时走到末页，${fmt(c.neverCompletedPartitions)} 个尚未完成首次遍历。当前轮转范围为英文回收目录；累计记录与历史完成次数不能视为当前全店完整覆盖。</p>`;
+      if (c) {
+        const languages = (c.activeLanguages || c.languages || ['EN']).map(lang => ({EN: '英文', JP: '日文'}[lang] || lang)).join('、');
+        $('sourceDetails').innerHTML += `<p class="source-detail">晴屋系列目录：${fmt(c.series)} 个系列、${fmt(c.partitions)} 个分区；${fmt(c.completedWithin24Hours)} 个分区在近 24 小时走到末页，${fmt(c.neverCompletedPartitions)} 个尚未完成首次遍历。当前轮转范围为${esc(languages)}回收目录，各语言分别保存进度；累计记录与历史完成次数不能视为当前全店完整覆盖。</p>`;
+      }
     }
     if (!opportunities) {
       $('cardQuoteCount').textContent = fmt(payload.stores.reduce((n, s) => n + Number(s.cardQuotes ?? s.displayQuotes ?? 0), 0));
