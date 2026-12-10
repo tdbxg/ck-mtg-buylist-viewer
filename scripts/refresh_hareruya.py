@@ -40,6 +40,7 @@ def capture_detail(old, at, retail=False):
     })
     sale_error = ""
     if retail:
+        sale_http_status = None
         try:
             sale_url = f"{legacy.BASE}/products/detail/{row['productId']}?lang={lang}"
             sale_page = legacy.fetch(sale_url)
@@ -53,7 +54,12 @@ def capture_detail(old, at, retail=False):
                         "saleCapturedAt": at, "retailVerified": True, "saleUrl": sale_url})
         except Exception as error:
             sale_error = f"{type(error).__name__}: {error}"
+            if isinstance(error, HTTPError):
+                sale_http_status = error.code
+                error.close()
         row["saleCaptureError"] = sale_error
+        row["saleCaptureAttemptedAt"] = at
+        row["saleCaptureHttpStatus"] = sale_http_status
     return row
 
 
@@ -152,12 +158,16 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
     def guarded_detail(i, row):
         if source_blocked.is_set():
             return None
+        retail_attempted = i < retail_limit and not retail_blocked.is_set()
         try:
-            result = capture_detail(row, at, i < retail_limit and not retail_blocked.is_set())
+            result = capture_detail(row, at, retail_attempted)
         except HTTPError as error:
             handle_restriction(error)
             raise
-        if any(code in result.get("saleCaptureError", "") for code in ("403", "429")):
+        # Purchase-only refreshes retain historical retail failures. Only an
+        # actual retail HTTP restriction in this attempt can start a cooldown.
+        if (retail_attempted and result.get("saleCaptureAttemptedAt") == at
+                and result.get("saleCaptureHttpStatus") in BLOCKED_HTTP):
             retail_blocked.set()
             source_blocked.set()
         return result
