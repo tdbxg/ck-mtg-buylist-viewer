@@ -4,7 +4,8 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const link = value => /^https?:\/\//.test(value || '') ? esc(value) : '#';
   const fmt = (n, digits = 0) => Number(n || 0).toLocaleString('zh-CN', {maximumFractionDigits: digits});
-  const yen = n => `¥${fmt(n)}`;
+  const yen = (n, digits = 0) => `¥${fmt(n, digits)}`;
+  const signedYen = n => `${n < 0 ? '-' : n > 0 ? '+' : ''}${yen(Math.abs(n), n && Math.abs(n) < .01 ? 4 : 2)}`;
   const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '时间未提供';
   const names = {ck: 'Card Kingdom', hareruya: '晴屋', cardrush: 'Card Rush', bigmagic: 'BIGMAGIC 秋叶原', bigweb_online: 'BIGWEB 线上', toretoku: 'トレトク', dorasuta: '龙星 Dragon Star'};
   const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', other: '其他语言', unknown: '语言待确认'};
@@ -12,6 +13,19 @@
   const conditions = {NM: 'NM / 美品', NM_RANGE: 'NM～NM- / 需验品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
   const units = {card: '张', box: '盒', pack: '包', set: '套', product: '件', unknown: '件'};
   const DISPLAY_KEY = 'mtg-japan-display-v1';
+  const COMPARISON_KEY = 'mtg-ck-hareruya-comparison-v1';
+  let comparisonMode = opportunities && document.body.dataset.comparison === 'near95' ? 'near95' : 'profit';
+  try {
+    const requested = typeof location !== 'undefined' && typeof URLSearchParams !== 'undefined'
+      ? new URLSearchParams(location.search).get('comparison') : null;
+    if (['near95', 'profit'].includes(requested)) comparisonMode = requested;
+    else {
+      const saved = localStorage.getItem(COMPARISON_KEY);
+      if (['near95', 'profit'].includes(saved)) comparisonMode = saved;
+    }
+  } catch {}
+  const nearComparison = () => opportunities && comparisonMode === 'near95';
+  let profitSelection = null, nearSort = 'near';
   let display;
   try { display = MarketCore.displayPreferences(JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}')); }
   catch { display = MarketCore.displayPreferences(); }
@@ -23,6 +37,53 @@
   const numeric = (id, fallback = 0) => { const v = Number($(id)?.value ?? fallback); return Number.isFinite(v) ? Math.max(0, v) : fallback; };
   const optionalNumeric = id => { const value = $(id)?.value; return value == null || String(value).trim() === '' ? null : numeric(id); };
   const settings = () => ({feeCny: numeric('feeCny'), taxPercent: numeric('taxPercent'), ckPayout: Math.min(100, numeric('ckPayout', 100))});
+  const comparisonReady = () => Array.isArray(payload?.ckHareruyaComparisons)
+    && payload.meta?.ckHareruyaComparisonMinRatio === .95;
+  const comparisonRows = () => nearComparison() ? comparisonReady() ? payload.ckHareruyaComparisons : [] : payload.items;
+  const returnRatio = row => row.buy.priceJpy / row.sale.priceJpy;
+  function applyComparisonMode(restoreProfit = false) {
+    if (!opportunities) return;
+    const near = nearComparison();
+    if (near) {
+      if (!profitSelection) {
+        profitSelection = Object.fromEntries(['seller', 'buyer', 'language', 'sort'].map(id => [id, $(id).value]));
+        $('sort').value = nearSort;
+      }
+      $('seller').value = 'ck'; $('buyer').value = 'hareruya'; $('language').value = 'EN';
+    } else if (restoreProfit && profitSelection) {
+      for (const [id, value] of Object.entries(profitSelection)) $(id).value = value;
+    }
+    for (const id of ['seller', 'buyer', 'language']) $(id).disabled = near;
+    for (const id of ['minimum', 'minPercent', 'ckPayout']) {
+      $(id).disabled = near;
+      const field = $(id).closest?.('.field');
+      if (field) field.hidden = near;
+    }
+    for (const button of document.querySelectorAll('button[data-comparison]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.comparison === comparisonMode));
+    }
+    document.body.dataset.comparison = comparisonMode;
+  }
+  function selectComparison(mode) {
+    if (!opportunities || !['near95', 'profit'].includes(mode) || mode === comparisonMode) return;
+    const wasNear = nearComparison();
+    if (wasNear) nearSort = $('sort').value;
+    else profitSelection = Object.fromEntries(['seller', 'buyer', 'language', 'sort'].map(id => [id, $(id).value]));
+    comparisonMode = mode;
+    if (nearComparison()) $('sort').value = nearSort;
+    applyComparisonMode(wasNear);
+    try { localStorage.setItem(COMPARISON_KEY, mode); } catch {}
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set('comparison', mode); history.replaceState(null, '', url);
+    } catch {}
+    page = 1; filter(); renderSources();
+  }
+  function routeStatus(row) {
+    const c = row.calculation;
+    return [c.inStock ? '记录有货' : '', ...c.reasons,
+      nearComparison() && c.net < 0 ? '费用后为负' : nearComparison() && c.net === 0 ? '费用后持平' : ''].filter(Boolean);
+  }
   const shopName = id => names[id] || id;
   const languageCode = MarketCore.languageCode;
   const languageName = value => { const code = languageCode(value); return languages[code] || `其他语言 · ${code}`; };
@@ -100,8 +161,9 @@
   }
   function routeCard(row) {
     const c = row.calculation;
-    const original = q => q.currency === 'USD' ? `$${fmt(q.originalPrice, 2)} ≈ ${yen(q.priceJpy)}` : yen(q.priceJpy);
-    return `<article class="route finish-${finishKind(row)}" data-finish="${finishKind(row)}" data-stock="${MarketCore.stockState(row)}">${identity(row)}<div class="step"><span class="step-label">买入 · ${row.sale.condition === 'NM_RANGE' ? 'NM～NM-' : 'NM'} 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small class="stock-status stock-${MarketCore.stockState(row)}">${stock(row.sale)}</small><small>采集 ${time(row.sale.capturedAt)}</small>${row.sale.retailSource ? `<small>${row.sale.taxIncluded === true ? '含税售价' : '税费口径待核对'}</small>` : ''}<a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))}</small><details class="quote-details"><summary>来源时间</summary><small>采集 ${time(row.buy.capturedAt)}</small>${documentNote(row.buy)}</details><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread"><div><span class="step-label">扣已填费用后</span><div class="amount">+${yen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ¥${fmt(c.net * payload.meta.jpyCny, 2)} 人民币</span></div><div class="route-status ${c.inStock && !c.reasons.length ? 'good' : ''}">${esc([c.inStock ? '记录有货' : '', ...c.reasons].filter(Boolean).join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
+    const original = q => q.currency === 'USD' ? `$${fmt(q.originalPrice, 2)} ≈ ${yen(q.priceJpy, nearComparison() ? 2 : 0)}` : yen(q.priceJpy);
+    const ratio = nearComparison() ? `<span class="return-ratio">回收/CK售价 ${fmt(returnRatio(row) * 100, 2)}%</span>` : '';
+    return `<article class="route finish-${finishKind(row)}" data-finish="${finishKind(row)}" data-stock="${MarketCore.stockState(row)}">${identity(row)}<div class="step"><span class="step-label">买入 · ${row.sale.condition === 'NM_RANGE' ? 'NM～NM-' : 'NM'} 售价</span><span class="shop-name">${esc(shopName(row.sale.store))}</span><div class="amount">${original(row.sale)}</div><small class="stock-status stock-${MarketCore.stockState(row)}">${stock(row.sale)}</small><small>采集 ${time(row.sale.capturedAt)}</small>${row.sale.retailSource ? `<small>${row.sale.taxIncluded === true ? '含税售价' : '税费口径待核对'}</small>` : ''}<a href="${link(row.sale.url)}" target="_blank" rel="noreferrer">查看商品 ↗</a></div><span class="route-arrow" aria-hidden="true">→</span><div class="step"><span class="step-label">卖出 · NM 现金回收</span><span class="shop-name">${esc(shopName(row.buy.store))}</span><div class="amount">${original(row.buy)}</div><small>${esc(quota(row, row.buy))}</small><details class="quote-details"><summary>来源时间</summary><small>采集 ${time(row.buy.capturedAt)}</small>${documentNote(row.buy)}</details><a href="${link(row.buy.url)}" target="_blank" rel="noreferrer">核对回收价 ↗</a></div><div class="spread ${c.net < 0 ? 'net-negative' : c.net === 0 ? 'net-flat' : ''}"><div><span class="step-label">扣已填费用后</span><div class="amount">${signedYen(c.net)}</div><span class="percent">${fmt(c.percent, 1)}% · 约 ${yen(c.net * payload.meta.jpyCny, 2)} 人民币</span>${ratio}</div><div class="route-status ${c.net > 0 && c.inStock && !c.reasons.length ? 'good' : ''}">${esc(routeStatus(row).join(' / '))}${row.buy.store === 'ck' ? ` · CK 按 ${settings().ckPayout}% 估算` : ''}</div>${watchButton(row.id)}</div></article>`;
   }
   function sourceInterrupted(source) {
     const p = source.progress || {};
@@ -169,10 +231,13 @@
     $('sourceDetails').innerHTML = payload.stores.map(s => `<p class="source-detail"><a href="${link(s.url)}" target="_blank" rel="noreferrer">${esc(s.name)} ↗</a>：${esc(sourceInterrupted(s) ? coverageName(s) : s.coverage || coverageName(s))}。单卡 ${fmt(s.cardQuotes ?? s.displayQuotes ?? 0)} 条，密封 ${fmt(s.sealedQuotes || 0)} 条；${fmt(s.verifiedQuotes || 0)} 条版本已核对${s.uniquePrints != null ? ` · ${fmt(s.uniquePrints)} 个版本` : ''}${s.catalogItems != null ? `，来源目录 ${fmt(s.catalogItems)} 项` : ''}。${sourceProgress(s) ? `${esc(sourceProgress(s))}。` : ''}采集 ${time(s.capturedAt)}${s.sourceUpdatedAt === null ? '；店铺未提供更新时间' : ''}。${s.exclusions ? `排除或未报价 ${fmt(Object.values(s.exclusions).filter(x => typeof x === 'number').reduce((a, b) => a + b, 0))} 项。` : ''}</p>`).join('');
     $('sourceDetails').innerHTML += payload.stores.filter(s => s.retail).map(s => `<p class="source-detail"><a href="${link(s.retail.url)}" target="_blank" rel="noreferrer">${esc(s.name)} 售价 ↗</a>：已收录 ${fmt(s.retail.quotes)} 条售价，其中有货 ${fmt(s.retail.inStockQuotes)} 条、版本核对 ${fmt(s.retail.verifiedQuotes)} 条。${s.retail.scope === 'inStockPublicDirectory' ? '范围：公开有货目录，含不同品相' : '范围：公开销售目录，含不同品相及缺货商品'}。${s.retail.complete ? '本轮选定范围已扫描' : '公开目录仍分批采集'}；采集 ${time(s.retail.capturedAt || s.retail.generatedAt)}${s.retail.status === 'retained' ? '；更新异常，保留旧报价' : ''}。${s.id === 'cardrush' ? 'NM～NM- 为范围品相，回收需验品；' : ''}只把版本、语言、闪别已核对的 NM${s.id === 'cardrush' ? ' 或 NM～NM-' : ''} 商品纳入差价；目录计数不等于正价差数量。</p>`).join('');
     const d = payload.meta?.coverageDiagnostics;
+    if (nearComparison()) for (const button of document.querySelectorAll('#sources [data-store]')) button.disabled = true;
     if (d) {
       if (opportunities && $('comparisonCoverage')) $('comparisonCoverage').textContent = `晴屋全部报价 ${fmt(d.hareruyaRows)} 条 → 英文 ${fmt(d.hareruyaEnglishRows)} 条参与 CK 核对 → 已对齐 ${fmt(d.hareruyaVerifiedEnglishRows)} 条，待核对 ${fmt(Math.max(0, (d.hareruyaEnglishRows || 0) - (d.hareruyaVerifiedEnglishRows || 0)))} 条。所有已收录报价均参与比较，保留原采集时间。`;
       $('sourceDetails').innerHTML += `<p class="source-detail">本次输入覆盖：CK 商品 ${fmt(d.ckFullRows)} 条，其中 ${fmt(d.ckMissingIdentity)} 条版本标识待补；晴屋报价记录 ${fmt(d.hareruyaRows)} 条，其中英文 ${fmt(d.hareruyaEnglishRows)} 条、正回收价 ${fmt(d.hareruyaPositiveBuyRows)} 条。晴屋英文匹配目录中 ${fmt(d.hareruyaVerifiedEnglishRows)} 条已核对版本；所有语言合计 ${fmt(d.hareruyaNmRetailRows)} 条记录带 NM 售价。以上是已收到的商品和报价记录，不代表店铺全量；同版本、多店铺报价和正价差路线的数量各不相同。</p>`;
-      if (opportunities) $('sourceDetails').innerHTML += '<p class="source-detail">CK 买入 → 晴屋回收按 CK 公开 NM 售价的 100% 作为买入成本；仅同版本、同语言、同闪别且回收价高于买入价的组合显示正价差。缺少版本匹配或售价的记录仍保留在回收目录，不冒充可交易价差。版本核对和价差计算包含历史报价；有货筛选按采集时记录的买入库存判断，不受报价时间限制；不保证实时有货。</p>';
+      if (opportunities) $('sourceDetails').innerHTML += nearComparison()
+        ? '<p class="source-detail">近价口径：晴屋英文 NM 回收价不低于同版本 CK NM 售价的 95%，正差价、持平及最多 5% 原始负差均保留。比例在运费税费前计算；费用后差额另列，负差不标为盈利。原价、库存与采集时间保留，不保证实时可成交。</p>'
+        : '<p class="source-detail">CK 买入 → 晴屋回收按 CK 公开 NM 售价的 100% 作为买入成本；仅同版本、同语言、同闪别且回收价高于买入价的组合显示正价差。缺少版本匹配或售价的记录仍保留在回收目录，不冒充可交易价差。版本核对和价差计算包含历史报价；有货筛选按采集时记录的买入库存判断，不受报价时间限制；不保证实时有货。</p>';
       const c = d.hareruyaCatalogCoverage;
       if (c) {
         const languages = (c.activeLanguages || c.languages || ['EN']).map(lang => ({EN: '英文', JP: '日文'}[lang] || lang)).join('、');
@@ -218,6 +283,12 @@
     const base = `${directorySaved ? '更新失败，使用已保存目录 · ' : ''}${updated} · ${payload.stores.filter(s => (s.validQuotes ?? s.displayQuotes) > 0).length} 家日本店铺已有报价`;
     $('status').textContent = opportunities ? `${base} · 1 USD ≈ ${fmt(payload.meta.usdJpy, 2)} JPY` : base;
     $('status').classList.toggle('error', directorySaved || Boolean(activeProgress.failed.length));
+    if (opportunities && $('comparisonState')) {
+      $('comparisonState').hidden = !nearComparison();
+      $('comparisonState').textContent = comparisonReady()
+        ? '晴屋回收 / CK NM售价 ≥95% · 运费税费另计'
+        : '近价批次尚待同步，数量未确认';
+    }
     if (!opportunities) {
       const p = activeProgress, store = $('buyer').value;
       const scopeText = store ? shopName(store) : '全部店铺';
@@ -237,17 +308,17 @@
     if (!payload) return;
     const tokens = $('search').value.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean), buyer = $('buyer').value, sort = $('sort').value;
     const finish = $('finish').value;
-    let rows = payload.items.filter(row => matchesQuery(row, tokens));
+    let rows = (opportunities ? comparisonRows() : payload.items).filter(row => matchesQuery(row, tokens));
     if ($('watched').checked) rows = rows.filter(r => watched.has(r.id || r.key));
     if (opportunities) {
-      rows = rows.filter(r => MarketCore.eligibleOpportunity(r) && MarketCore.matchesFinish(r, finish) && (!buyer || r.buy.store === buyer) && (!$('seller').value || r.sale.store === $('seller').value));
-      rows = rows.map(r => ({...r, calculation: MarketCore.calculate(r, settings(), payload.meta)})).filter(r => Number.isFinite(r.calculation.net) && r.calculation.net > numeric('minimum'));
-      const filters = {stockFilter: $('stockFilter')?.value || 'all', minStock: numeric('minStock'), language: $('language')?.value || '', minPercent: numeric('minPercent'), maxCost: optionalNumeric('maxCost')};
+      rows = rows.filter(r => (nearComparison() ? MarketCore.eligibleCkHareruyaComparison(r) : MarketCore.eligibleOpportunity(r)) && MarketCore.matchesFinish(r, finish) && (!buyer || r.buy.store === buyer) && (!$('seller').value || r.sale.store === $('seller').value));
+      rows = rows.map(r => ({...r, calculation: MarketCore.calculate(r, settings(), payload.meta)})).filter(r => Number.isFinite(r.calculation.net) && (nearComparison() || r.calculation.net > numeric('minimum')));
+      const filters = {stockFilter: $('stockFilter')?.value || 'all', minStock: numeric('minStock'), language: $('language')?.value || '', minPercent: numeric('minPercent'), ignoreMinimumPercent: nearComparison(), maxCost: optionalNumeric('maxCost')};
       rows = rows.filter(r => MarketCore.matchesOpportunityFilters(r, filters, payload.stores));
       const live = rows.filter(r => r.calculation.inStock).length;
       $('scopeAll').textContent = fmt(rows.length); $('scopeLive').textContent = fmt(live); $('scopeReview').textContent = fmt(rows.length - live);
       rows = rows.filter(r => scope === 'all' || (scope === 'live' ? r.calculation.inStock : !r.calculation.inStock));
-      rows.sort((a, b) => sort === 'percent' ? b.calculation.percent - a.calculation.percent : sort === 'cost' ? a.calculation.cost - b.calculation.cost : b.calculation.net - a.calculation.net);
+      rows.sort((a, b) => sort === 'near' ? Math.abs(returnRatio(a) - 1) - Math.abs(returnRatio(b) - 1) || b.calculation.net - a.calculation.net : sort === 'percent' ? b.calculation.percent - a.calculation.percent : sort === 'cost' ? a.calculation.cost - b.calculation.cost : b.calculation.net - a.calculation.net);
     } else {
       const condition = $('condition').value, lang = $('language').value;
       rows = rows.filter(r => MarketCore.productType(r) === category && matchesLanguage(r, lang));
@@ -262,12 +333,14 @@
     $('resultCount').textContent = fmt(result.length);
     if (opportunities) {
       const versions = new Set(result.map(r => [r.sale.scryfallId, languageCode(r.sale.language), MarketCore.finishOf(r.sale)].join('|'))).size;
+      const label = document.querySelector('.resultbar #resultCount + span');
+      if (label) label.textContent = nearComparison() ? '条近价比较' : '条正价差';
       const note = document.querySelector('.resultbar .summary-note');
       if (note) note.textContent = `${fmt(versions)} 个不同版本 · 同一版本可有多条跨店路线`;
     }
     $('results').innerHTML = result.slice((page - 1) * display.pageSize, page * display.pageSize).map(opportunities ? routeCard : buyCard).join('');
     $('empty').hidden = result.length > 0;
-    $('empty').querySelector('strong').textContent = !opportunities && !activeProgress.complete ? '暂未找到符合条件的记录' : '没有符合条件的记录';
+    $('empty').querySelector('strong').textContent = nearComparison() && !comparisonReady() ? '近价数据尚待同步' : !opportunities && !activeProgress.complete ? '暂未找到符合条件的记录' : '没有符合条件的记录';
     $('empty').querySelector('span').textContent = !opportunities && !activeProgress.complete ? '报价仍在载入，完整结果会继续更新。' : category === 'sealed' && !opportunities ? '该范围暂未发布密封产品报价，或没有符合筛选的商品。' : '试试减少筛选条件，或切换报价范围。';
     for (const img of $('results').querySelectorAll('[data-card-src]')) CardImages.attach(img, img.dataset.cardSrc);
     for (const el of document.querySelectorAll('[data-page-label]')) el.textContent = `${page} / ${Math.max(1, Math.ceil(result.length / display.pageSize))}`;
@@ -301,7 +374,7 @@
         if (epoch !== loadEpoch) return;
         payload = result.data; directorySaved = result.fromSaved; manifest = null;
         activeProgress = {loaded: 1, total: 1, failed: [], complete: true, fromSaved: result.fromSaved};
-        populateStores(); populateLanguages(); renderSources(); filter();
+        populateStores(); populateLanguages(); applyComparisonMode(); renderSources(); filter();
       } else {
         let result;
         try { result = await readSaved('./japan-market-manifest.json', d => d && Number(d.schemaVersion ?? d.meta?.schemaVersion) === 2 && Array.isArray(d.stores) && Array.isArray(d.shards) && d.meta); }
@@ -359,8 +432,10 @@
   });
   for (const input of document.querySelectorAll('.cost-grid input, #minStock, #minPercent, #maxCost')) input.addEventListener('input', () => { page = 1; filter(); });
   document.addEventListener('click', event => {
+    const comparison = event.target.closest('button[data-comparison]');
+    if (comparison) selectComparison(comparison.dataset.comparison);
     const store = event.target.closest('[data-store]');
-    if (store) { $('buyer').value = $('buyer').value === store.dataset.store ? '' : store.dataset.store; page = 1; opportunities ? (filter(), renderSources()) : loadSelection(); }
+    if (store && !nearComparison()) { $('buyer').value = $('buyer').value === store.dataset.store ? '' : store.dataset.store; page = 1; opportunities ? (filter(), renderSources()) : loadSelection(); }
     const product = event.target.closest('[data-product]');
     if (product) { category = product.dataset.product; loadSelection(); }
     const tab = event.target.closest('[data-scope]');
@@ -372,17 +447,27 @@
   });
   $('clearFilters').addEventListener('click', () => {
     document.querySelector('.workspace form').reset(); scope = 'all'; page = 1; applyDisplayPreferences();
+    if (nearComparison()) { nearSort = 'near'; $('sort').value = nearSort; }
     document.querySelectorAll('[data-scope]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.scope === scope)));
-    opportunities ? (filter(), renderSources()) : loadSelection();
+    opportunities ? (applyComparisonMode(), filter(), renderSources()) : loadSelection();
   });
   $('refresh').addEventListener('click', load);
   $('export').addEventListener('click', () => {
-    const quote = value => '"' + String(value ?? '').replace(/^\s*[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+    const quote = value => '"' + (typeof value === 'number' && Number.isFinite(value) ? String(value) : String(value ?? '').replace(/^\s*[=+@-]/, "'$&")).replace(/"/g, '""') + '"';
     const complete = opportunities || activeProgress.complete;
     const coverage = complete ? '所选范围已加载' : '部分结果：所选范围未加载完整';
     const rows = opportunities ? [['牌名', '系列', '编号', '语言', '闪别', '买入店铺', '售价JPY', '回收店铺', '回收价JPY', '已填费用后JPY', '状态', '售价时间', '回收时间', '售价库存', '回收上限', '每张费用CNY', '额外成本百分比', 'CK回收百分比', '汇率时间', '买入来源', '回收来源'], ...result.map(r => [r.name, r.set, r.collectorNumber, r.language, finishName(r), shopName(r.sale.store), r.sale.priceJpy, shopName(r.buy.store), r.buy.priceJpy, r.calculation.net.toFixed(2), [r.calculation.inStock ? '记录有货' : '', ...r.calculation.reasons].filter(Boolean).join(' / '), r.sale.capturedAt, r.buy.capturedAt, r.sale.quantity, r.buy.quantity, settings().feeCny, settings().taxPercent, settings().ckPayout, payload.meta.fxSourceAt, r.sale.url, r.buy.url])] : [['产品类型', '原店商品编号', '牌名或产品名', '系列', '编号', '语言', '闪别', '品相', '原店品相', '单位', '店铺', '回收价JPY', '回收限额', '版本核对', '采集时间', '来源', '导出覆盖'], ...result.flatMap(r => r.quotes.map(q => [MarketCore.productType(r) === 'sealed' ? '密封' : '单卡', q.sourceProductId || r.sourceProductId, r.name || r.nameJa || r.rawName, r.set || r.rawSet, r.collectorNumber, r.language, MarketCore.productType(r) === 'sealed' ? '' : finishName(q), MarketCore.productType(r) === 'sealed' ? '' : conditionName(q.condition), sourceConditionName(q), unitName(r, q), shopName(q.store), q.priceJpy, q.quantity, quoteReview(r, q), q.capturedAt, q.url, coverage]))];
+    if (nearComparison()) {
+      const netColumn = rows[0].indexOf('已填费用后JPY'), statusColumn = rows[0].indexOf('状态');
+      rows[0].push('回收/CK售价（%）', '最低比例（%）');
+      result.forEach((row, index) => {
+        rows[index + 1][netColumn] = Number(row.calculation.net.toFixed(4));
+        rows[index + 1][statusColumn] = routeStatus(row).join(' / ');
+        rows[index + 1].push(Number((returnRatio(row) * 100).toFixed(4)), 95);
+      });
+    }
     const blob = new Blob(['\ufeff' + rows.map(r => r.map(quote).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = opportunities ? '跨店差价.csv' : `日本店铺${category === 'sealed' ? '密封产品' : '单卡回收价'}${complete ? '' : '-部分结果'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    a.href = url; a.download = nearComparison() ? 'CK-晴屋-95%-近价比较.csv' : opportunities ? '跨店差价.csv' : `日本店铺${category === 'sealed' ? '密封产品' : '单卡回收价'}${complete ? '' : '-部分结果'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   applyDisplayPreferences();
   load();

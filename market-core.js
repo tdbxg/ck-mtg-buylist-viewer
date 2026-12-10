@@ -52,7 +52,7 @@
     if (!matchesStock(row, filters.stockFilter || 'all', filters.minStock, japaneseStores)) return false;
     if (filters.language && languageCode(row.sale?.language ?? row.language) !== languageCode(filters.language)) return false;
     const minimum = Math.max(0, Number(filters.minPercent) || 0);
-    if (!Number.isFinite(row.calculation?.percent) || row.calculation.percent < minimum) return false;
+    if (!Number.isFinite(row.calculation?.percent) || (!filters.ignoreMinimumPercent && row.calculation.percent < minimum)) return false;
     const maximum = filters.maxCost == null || filters.maxCost === '' ? null : Number(filters.maxCost);
     return maximum == null || (Number.isFinite(maximum) && row.calculation.cost <= maximum);
   }
@@ -70,6 +70,22 @@
       && SUPPORTED_FINISHES.includes(finishOf(sale))
       && (['nonfoil', 'foil'].includes(finishOf(sale)) || [sale, buy].every(q =>
         q.treatmentEvidence?.treatment === finishOf(q) && q.treatmentEvidence?.scryfallId === q.scryfallId)));
+  }
+  function quoteUnits(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+    const fixed = value.toFixed(4);
+    if (Number(fixed) !== value || !/^\d+\.\d{4}$/.test(fixed)) return null;
+    return BigInt(fixed.replace('.', ''));
+  }
+  function eligibleCkHareruyaComparison(row) {
+    if (!eligibleOpportunity(row) || row.sale.store !== 'ck' || row.buy.store !== 'hareruya'
+        || row.sale.condition !== 'NM' || languageCode(row.sale.language) !== 'EN'
+        || row.buy.quantity === 0 || [row.sale, row.buy].some(q =>
+          q.quoteConflict || q.opportunityExcludedReason === 'conflictingQuotes')) return false;
+    const cost = quoteUnits(row.sale.priceJpy), receive = quoteUnits(row.buy.priceJpy);
+    // Published JPY quotes have at most four decimals; compare 95% inclusively
+    // without rounding a just-below-threshold quote into the allowed range.
+    return cost != null && receive != null && receive * 100n >= cost * 95n;
   }
   function calculate(row, settings, meta, now = Date.now()) {
     const cost = Number(row.sale.priceJpy);
@@ -159,7 +175,7 @@
       },
     };
   }
-  const core = {fresh, quoteFresh, finishOf, matchesFinish, SUPPORTED_FINISHES, productType, languageCode, saleQuantity, stockState, matchesStock, matchesOpportunityFilters, displayPreferences, eligibleOpportunity, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
+  const core = {fresh, quoteFresh, finishOf, matchesFinish, SUPPORTED_FINISHES, productType, languageCode, saleQuantity, stockState, matchesStock, matchesOpportunityFilters, displayPreferences, eligibleOpportunity, eligibleCkHareruyaComparison, calculate, search, searchText, quoteId, mergeRows, selectShards, createShardLoader};
   if (typeof module !== 'undefined') module.exports = core;
   if (typeof window !== 'undefined') window.MarketCore = core;
 })();
