@@ -39,6 +39,37 @@ for(const [finish,label] of [['ripplefoil','Ripple 波纹闪'],['silverfoil','Si
         result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_legacy_real_finish_labels_and_unknown_fallback_preserve_quotes(self):
+        script = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const fixture=JSON.parse(fs.readFileSync('tests/fixtures/hareruya_legacy_finish_labels.json','utf8'));
+const context={document:{querySelector:()=>({value:'0'})},localStorage:{getItem:()=>null},Date,Set,Map,URL};
+const source=fs.readFileSync('hareruya-opportunities.js','utf8');
+vm.runInNewContext(source.slice(0,source.indexOf('function renderEvents()'))+`
+ globalThis.renderRow=(row,direction)=>{state.data={meta:${JSON.stringify(fixture.meta)}};state.direction=direction;return rowMarkup(row);};
+`,context);
+const expected={galaxyfoil:'Galaxy 银河闪',etched:'蚀刻闪',ripplefoil:'Ripple 波纹闪',silverfoil:'Silver Screen 银幕闪',foil:'普通闪卡',nonfoil:'非闪'};
+for(const row of fixture.items) {
+ const before=JSON.stringify(row);
+ for(const direction of ['forward','reverse']) {
+  const html=context.renderRow(row,direction);
+  assert(html.includes(` · EN · NM · ${expected[row.finish]}</small>`),`${row.finish} must have a readable label in ${direction}`);
+  assert(html.includes(`data-product="${row.productId}"`));
+  assert(html.includes(`${row.set} #${row.collectorNumber}`));
+  if(direction==='forward') assert(html.includes(`$${row.ckRetailUsd.toFixed(2)}`),'CK full retail price remains unchanged');
+ }
+ assert.equal(JSON.stringify(row),before,'rendering must not change identity, price, stock or time');
+}
+for(const finish of ['futurefoil','<untrusted>','toString','__proto__',null,undefined]) {
+ const html=context.renderRow({...fixture.items[0],finish},'forward');
+ assert(html.includes(' · EN · NM · 闪别待核对</small>'));
+ assert(!html.includes('<untrusted>')&&!html.includes('[object Object]')&&!html.includes('function toString'));
+}
+"""
+        result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
