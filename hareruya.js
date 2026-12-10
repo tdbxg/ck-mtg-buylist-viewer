@@ -46,7 +46,6 @@ const state = {
   cartSelected: new Set(),
   history: [],
   watched: new Set(),
-  freshOnly: false,
   watchedOnly: false,
   fullLoaded: false,
   refreshError: "",
@@ -214,13 +213,13 @@ function saveCart() {
   localStorage.setItem(CART_KEY, JSON.stringify([...state.cart.values()]));
 }
 
-function isFresh(row) {
-  const age = Date.now() - Date.parse(row.buyCapturedAt || row.capturedAt || "");
-  return Number.isFinite(age) && age >= 0 && age < 24 * 3600 * 1000 && !row.captureError && Number.isFinite(row.buy?.[row.language]);
+function hasRecordedBuy(row) {
+  return Number.isFinite(row.buy?.[row.language]);
 }
 
 function timeLabel(value) {
-  return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未核价";
+  const date = value ? new Date(value) : null;
+  return date && Number.isFinite(date.getTime()) ? date.toLocaleString("zh-CN", { hour12: false }) : "时间未提供";
 }
 
 function saveHistory() {
@@ -328,8 +327,8 @@ function renderCart() {
   const totalNm = allRows.reduce((sum, row) => sum + Number(row.nmJpy || 0) * Number(row.qty || 0), 0);
   const totalRatio = totalNm > 0 ? totalBuy / totalNm : null;
   els.cartSummary.textContent = `${allRows.length} 种 / ${totalQty} 张 / 收购 ${yen(totalBuy)} / ${cny(totalBuy)} ｜ NM ${yen(totalNm)} ｜ 收购/NM ${pct(totalRatio)}`;
-  const staleCount = allRows.filter((row) => !isFresh(row)).length;
-  if (staleCount) els.cartSummary.textContent += ` ｜ ${staleCount} 种历史报价待核价`;
+  const failedCount = allRows.filter((row) => row.captureError).length;
+  if (failedCount) els.cartSummary.textContent += ` ｜ ${failedCount} 种回收价采集异常，保留原报价`;
   els.cartEmpty.hidden = allRows.length > 0;
   els.cartTableWrap.hidden = allRows.length === 0;
   els.cartRows.innerHTML = rows.map((row) => `<tr>
@@ -338,7 +337,7 @@ function renderCart() {
     <td>${escapeHtml([row.set, row.collectorNumber ? `#${row.collectorNumber}` : "", `#${row.productId}`].filter(Boolean).join(" · "))}</td>
     <td>${escapeHtml(languageLabel(row.language))}</td>
     <td><input class="cart-qty" type="number" min="0" step="1" data-key="${escapeHtml(row.key)}" value="${Number(row.qty || 0)}"></td>
-    <td><strong>${yen(row.buyJpy)}</strong><small class="hareruya-cart-subtitle">${cny(row.buyJpy)}</small></td>
+    <td><strong>${yen(row.buyJpy)}</strong><small class="hareruya-cart-subtitle">${cny(row.buyJpy)}</small><small class="hareruya-cart-subtitle">原报价时间：${escapeHtml(timeLabel(row.buyCapturedAt))}${row.captureError ? " · 采集失败，保留原报价" : ""}</small></td>
     <td><strong>${yen(row.nmJpy)}</strong><small class="hareruya-cart-subtitle">${cny(row.nmJpy)}</small></td>
     <td><button class="remove-cart" type="button" data-key="${escapeHtml(row.key)}">移除</button></td>
   </tr>`).join("");
@@ -368,7 +367,6 @@ function readControls() {
   state.withImageOnly = els.withImageOnly.checked;
   state.buyableOnly = els.buyableOnly.checked;
   state.sort = els.sortSelect.value;
-  state.freshOnly = document.querySelector("#freshOnly").checked;
   state.watchedOnly = document.querySelector("#watchedOnly").checked;
 }
 
@@ -386,7 +384,6 @@ function filterRows() {
   const query = normalize(state.query);
   const version = normalize(state.printQuery);
   state.results = (state.payload?.items || []).filter((row) => {
-    if (state.freshOnly && !isFresh(row)) return false;
     if (state.watchedOnly && !state.watched.has(rowKey(row))) return false;
     if (query && !rowSearch(row).includes(query)) return false;
     if (version && !printSearch(row).includes(version)) return false;
@@ -409,12 +406,12 @@ function filterRows() {
 }
 
 function updateFilterSummary() {
-  const count = [state.query, state.printQuery, state.language, state.set, state.minBuy > 0, state.withImageOnly, state.buyableOnly, state.freshOnly, state.watchedOnly].filter(Boolean).length;
+  const count = [state.query, state.printQuery, state.language, state.set, state.minBuy > 0, state.withImageOnly, state.buyableOnly, state.watchedOnly].filter(Boolean).length;
   els.filterSummary.textContent = count ? `${count} 项已筛选` : "默认筛选";
 }
 
-function priceBlock(label, value, className = "", stale = false) {
-  return `<div class="price ${className}${stale ? " stale-price" : ""}"><span>${label}</span><strong>${yen(value)}</strong><span>${cny(value) || "未报价"}</span></div>`;
+function priceBlock(label, value, className = "", unavailable = false) {
+  return `<div class="price ${className}${unavailable ? " stale-price" : ""}"><span>${label}</span><strong>${yen(value)}</strong><span>${cny(value) || "未报价"}</span></div>`;
 }
 
 function ratioBlock(row) {
@@ -427,16 +424,15 @@ function renderCard(row) {
   const image = node.querySelector("img");
   const name = displayedName(row);
   const japaneseName = displayedJapaneseName(row);
-  const stale = !isFresh(row);
+  const buyFailed = Boolean(row.captureError);
   const finish = finishInfo(row);
   node.dataset.finish = finish.kind;
   node.querySelector(".finish-badge").textContent = finish.label;
   node.querySelector(".finish-badge").title = finish.title;
   node.querySelector(".finish-badge").classList.add(`finish-${finish.kind}`);
-  const saleTime = Date.parse(row.saleCapturedAt || "");
-  const saleStale = row.retailVerified === false || !Number.isFinite(saleTime) || Date.now() - saleTime > 86400000;
-  const saleStatus = row.retailVerified === false ? "售价版本待核实" : row.saleCaptureError ? "售价采集失败，保留上次报价" : salePrice(row, "NM") == null ? "售价待补采，不代表没有售价" : saleStale ? "历史售价，待重新核价" : "24小时内已核对售价";
-  if (stale) node.classList.add("stale-card");
+  const saleUnavailable = row.retailVerified === false || Boolean(row.saleCaptureError);
+  const saleStatus = row.retailVerified === false ? "售价版本待核实" : row.saleCaptureError ? "售价采集失败，保留上次报价" : salePrice(row, "NM") == null ? "售价待补采，不代表没有售价" : "已记录售价";
+  if (buyFailed) node.classList.add("stale-card");
   node.dataset.key = rowKey(row);
   node.querySelector("h2").textContent = name;
   node.querySelector(".badge").textContent = languageLabel(row.language);
@@ -456,17 +452,17 @@ function renderCard(row) {
   }
   node.querySelector(".details").innerHTML = `
     <div class="version-line"><strong>${escapeHtml(row.set ? String(row.set).toUpperCase() : "系列未标注")}</strong>${row.collectorNumber ? ` #${escapeHtml(row.collectorNumber)}` : ""} · 晴屋 #${escapeHtml(row.productId)}</div>
-    <div>回收核价：${escapeHtml(timeLabel(row.buyCapturedAt || row.capturedAt))}</div>
-    <div class="freshness ${isFresh(row) ? "fresh" : "stale"}">${row.captureError ? "本次核价失败，显示上次价格" : isFresh(row) ? "24小时内已核价" : "历史报价，待重新核价"}</div>
-    ${row.saleCapturedAt ? `<div>售价核价：${escapeHtml(timeLabel(row.saleCapturedAt))}</div>` : ""}
+    <div>回收原报价时间：${escapeHtml(timeLabel(row.buyCapturedAt || row.capturedAt))}</div>
+    <div class="freshness ${buyFailed ? "stale" : ""}">${buyFailed ? "回收价采集失败，保留上次报价" : hasRecordedBuy(row) ? "已记录回收报价" : "回收价未提供"}</div>
+    ${row.saleCapturedAt ? `<div>售价原报价时间：${escapeHtml(timeLabel(row.saleCapturedAt))}</div>` : ""}
     <div>${saleStatus}${row.saleStock?.[row.language]?.NM === 0 ? " · NM 暂无库存" : ""}</div>
   `;
   node.querySelector(".prices").innerHTML = [
-    priceBlock("晴屋收购", buyPrice(row), "", stale),
-    priceBlock("晴屋售价 NM", salePrice(row, "NM"), "retail", saleStale),
+    priceBlock("晴屋收购", buyPrice(row), "", buyFailed),
+    priceBlock("晴屋售价 NM", salePrice(row, "NM"), "retail", saleUnavailable),
     ratioBlock(row),
   ].join("");
-  node.querySelector(".secondary-prices").innerHTML = ["SP", "MP", "HP"].map((condition) => `<span class="${saleStale ? "stale-price" : ""}" title="晴屋 ${condition} 品相售价（日元）">${condition} <strong>${yen(salePrice(row, condition))}</strong></span>`).join("");
+  node.querySelector(".secondary-prices").innerHTML = ["SP", "MP", "HP"].map((condition) => `<span class="${saleUnavailable ? "stale-price" : ""}" title="晴屋 ${condition} 品相售价（日元）">${condition} <strong>${yen(salePrice(row, condition))}</strong></span>`).join("");
   node.querySelector(".links").innerHTML = `${row.saleUrl ? `<a href="${escapeHtml(row.saleUrl)}" target="_blank" rel="noreferrer">晴屋售价页</a>` : ""}${row.buyUrl ? `<a href="${escapeHtml(row.buyUrl)}" target="_blank" rel="noreferrer">晴屋收购页</a>` : ""}`;
   const cart = state.cart.get(rowKey(row));
   const controls = document.createElement("div");
@@ -518,13 +514,7 @@ function bindEvents() {
   [els.searchInput, els.printSearchInput, els.languageSelect, els.minBuyInput, els.sortSelect, els.withImageOnly, els.buyableOnly, els.setSelect].forEach((element) => {
     element.addEventListener("input", rerender);
   });
-  ["freshOnly", "watchedOnly"].forEach((id) => document.getElementById(id).addEventListener("change", rerender));
-  document.querySelector("#showAllButton")?.addEventListener("click", () => {
-    document.querySelector("#freshOnly").checked = false;
-    state.page = 1;
-    readControls();
-    render();
-  });
+  document.querySelector("#watchedOnly").addEventListener("change", rerender);
   document.querySelector("#refreshButton").addEventListener("click", () => reloadPrices());
   els.setFinderInput.addEventListener("change", applySetFinder);
   els.setFinderInput.addEventListener("keydown", (event) => {
@@ -538,7 +528,6 @@ function bindEvents() {
     els.sortSelect.value = "buyRatioDesc";
     els.withImageOnly.checked = false;
     els.buyableOnly.checked = false;
-    document.querySelector("#freshOnly").checked = false;
     document.querySelector("#watchedOnly").checked = false;
     els.setFinderInput.value = "";
     els.setSelect.value = "";
@@ -622,8 +611,9 @@ const PRICE_FAST = "./hareruya_prices_fast.json.gz";
 const PRICE_FULL = "./hareruya_prices_light.json.gz";
 function validPrices(data) { return Boolean(data?.meta && Array.isArray(data.items)); }
 function quoteCounts() {
-  const fresh = state.payload.items.filter(isFresh).length;
-  return { fresh, stale: state.payload.items.length - fresh };
+  const rows = state.payload?.items || [];
+  const recorded = rows.filter(hasRecordedBuy).length;
+  return { recorded, missing: rows.length - recorded, failed: rows.filter((row) => row.captureError).length };
 }
 
 function applyPayload() {
@@ -638,11 +628,9 @@ function applyPayload() {
   els.updatedAt.textContent = timeLabel(meta.lastSuccessfulAt || meta.generatedAt);
   const verifiedRetail = Number(meta.verifiedRetailItems || 0).toLocaleString("zh-CN");
   const missingRetail = Number(meta.retailMissingItems || 0).toLocaleString("zh-CN");
-  const { fresh, stale } = quoteCounts();
+  const { recorded, missing, failed } = quoteCounts();
   const interval = Number(meta.refreshIntervalMinutes || 30);
-  els.metaLine.textContent = `24小时内核价 ${fresh.toLocaleString("zh-CN")} 条 ｜ 历史报价 ${stale.toLocaleString("zh-CN")} 条 ｜ 已验证品相售价 ${verifiedRetail} 条${meta.retailMissingItems != null ? ` ｜ 售价待补采 ${missingRetail} 条` : ""} ｜ 采集计划每${interval}分钟${meta.failures?.length ? ` ｜ ${meta.failures.length} 项采集失败` : ""}`;
-  const lastSuccess = Date.parse(meta.lastSuccessfulAt || meta.generatedAt || "");
-  if (!Number.isFinite(lastSuccess) || Date.now() - lastSuccess >= 86400000) els.metaLine.textContent += " ｜ 采集数据已超过24小时，历史价格仅供参考";
+  els.metaLine.textContent = `已记录回收报价 ${recorded.toLocaleString("zh-CN")} 条 ｜ 回收价未提供 ${missing.toLocaleString("zh-CN")} 条${failed ? ` ｜ 回收价采集异常 ${failed.toLocaleString("zh-CN")} 条` : ""} ｜ 已验证品相售价 ${verifiedRetail} 条${meta.retailMissingItems != null ? ` ｜ 售价待补采 ${missingRetail} 条` : ""} ｜ 采集计划每${interval}分钟${meta.failures?.length ? ` ｜ ${meta.failures.length} 项采集失败` : ""}`;
   if (state.refreshError) els.metaLine.textContent += ` ｜ 更新失败，显示上次保存的报价：${state.refreshError}`;
   populateSets();
   els.setSelect.value = state.set;
@@ -654,25 +642,17 @@ function applyPayload() {
 function updateDataHint() {
   const hint = document.querySelector("#fullDataHint");
   const text = document.querySelector("#fullDataHintText");
-  const button = document.querySelector("#showAllButton");
   if (!hint) return;
   hint.hidden = !state.payload;
   if (!state.payload) return;
   const loaded = state.payload.items.length;
   const filtered = state.results.length;
-  button.hidden = true;
   if (!state.fullLoaded) {
     text.textContent = `正在加载已收录目录；已载入 ${loaded.toLocaleString("zh-CN")} 条，当前筛选 ${filtered.toLocaleString("zh-CN")} 条。`;
     return;
   }
-  const { stale } = quoteCounts();
   const scope = `已收录 ${loaded.toLocaleString("zh-CN")} 条报价，当前筛选 ${filtered.toLocaleString("zh-CN")} 条。`;
-  if (state.freshOnly) {
-    text.textContent = scope + (stale ? `仅显示 24 小时内核价，另有 ${stale.toLocaleString("zh-CN")} 条历史报价被隐藏。` : "当前显示 24 小时内核价。") + "数量不代表晴屋全店总量。";
-    button.hidden = stale === 0;
-  } else {
-    text.textContent = scope + `含 ${stale.toLocaleString("zh-CN")} 条历史报价，逐条保留核价时间。数量不代表晴屋全店总量。`;
-  }
+  text.textContent = scope + "逐条保留原报价时间。数量不代表晴屋全店总量。";
 }
 
 async function reloadPrices() {

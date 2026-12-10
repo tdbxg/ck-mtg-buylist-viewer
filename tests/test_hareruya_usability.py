@@ -15,9 +15,6 @@ function page(file, stored, blocked=false) {
       addEventListener(name,callback){this.listeners[name]=callback;},setAttribute(){},replaceChildren(...children){this.children=children;},options:[]});
     return elements.get(selector);
   }
-  const html=fs.readFileSync(file.replace('.js','.html'),'utf8');
-  const freshInput=html.match(/<input\b[^>]*id="freshOnly"[^>]*>/);
-  element('#freshOnly').checked=Boolean(freshInput && /\schecked(?:\s|>|=)/.test(freshInput[0]));
   const document={body:{dataset:{}},querySelector:element,getElementById:id=>element('#'+id),querySelectorAll:()=>[],
     createDocumentFragment:()=>({children:[],appendChild(node){this.children.push(node);}})};
   const context={console,document,URL,URLSearchParams,Date,Option:function(){},location:{search:'',href:'https://example.test/'+file.replace('.js','.html')},
@@ -74,7 +71,7 @@ p.e('#densitySelect').value='comfortable';p.e('#densitySelect').listeners.change
 assert.deepEqual(JSON.parse(p.writes.at(-1)[1]),{pageSize:240,density:'comfortable'});
 ''')
 
-    def test_default_and_reset_show_all_captured_quotes_and_optional_fresh_filter(self):
+    def test_default_and_reset_show_all_recorded_quotes_without_age_filter(self):
         self.execute(r'''
 const p=page('hareruya.js',null);
 p.run(`state.payload={meta:{items:3},items:[
@@ -82,22 +79,18 @@ p.run(`state.payload={meta:{items:3},items:[
  {productId:'new',name:'New Card',language:'EN',buy:{EN:200},buyCapturedAt:new Date().toISOString(),sale:{}},
  {productId:'failed',name:'Failed Card',language:'EN',buy:{EN:300},buyCapturedAt:new Date().toISOString(),captureError:'HTTP403',sale:{}}
 ]}; state.fullLoaded=true; renderCard=row=>row; bindEvents(); readControls(); render();`);
-assert.equal(p.e('#freshOnly').checked,false,'initial HTML must not hide old captured quotes');
 assert.equal(p.run('state.results.length'),3);
 assert(p.e('#fullDataHintText').textContent.includes('已收录 3 条报价'));
 assert(p.e('#fullDataHintText').textContent.includes('当前筛选 3 条'));
 assert(p.e('#fullDataHintText').textContent.includes('不代表晴屋全店总量'));
-assert.equal(p.e('#showAllButton').hidden,true);
-p.e('#freshOnly').checked=true;p.e('#freshOnly').listeners.change();
+assert(p.e('#fullDataHintText').textContent.includes('原报价时间'));
+p.e('#searchInput').value='Old Card';p.e('#searchInput').listeners.input();
 assert.equal(p.run('state.results.length'),1);
-assert(p.e('#fullDataHintText').textContent.includes('2 条历史报价被隐藏'));
-assert.equal(p.e('#showAllButton').hidden,false);
 assert.notEqual(p.e('#filterSummary').textContent,'默认筛选');
 p.e('#resetButton').listeners.click();
-assert.equal(p.e('#freshOnly').checked,false,'reset should remove the freshness filter');
 assert.equal(p.run('state.results.length'),3);
-assert.equal(p.run("isFresh(state.payload.items[0])"),false,'old rows must not become fresh');
-assert.equal(p.run("isFresh(state.payload.items[2])"),false,'failed capture must not become fresh');
+assert.equal(p.run("state.payload.items[0].buyCapturedAt"),'2020-01-01T00:00:00Z');
+assert.equal(p.run("state.payload.items[2].captureError"),'HTTP403');
 ''')
 
     def test_loading_hint_distinguishes_partial_payload_from_captured_directory(self):
@@ -107,7 +100,6 @@ p.run(`state.payload={meta:{items:50},items:[{productId:'one',language:'EN',buy:
 assert.equal(p.e('#fullDataHint').hidden,false);
 assert(p.e('#fullDataHintText').textContent.includes('已载入 1 条'));
 assert(p.e('#fullDataHintText').textContent.includes('正在加载'));
-assert.equal(p.e('#showAllButton').hidden,true);
 ''')
 
     def test_rank_pagination_filter_and_safe_watch_storage(self):
@@ -130,7 +122,7 @@ assert.equal(p.run("state.saved.has('0')"),true);
             html = (ROOT / f'{page}.html').read_text()
             for size in (60, 120, 240): self.assertIn(f'<option value="{size}">{size} 条</option>', html)
             self.assertIn('data-density="compact"', html)
-            self.assertIn(f'{page}.js?v=' + ('20261210-coverage-v2' if page == 'hareruya' else '20261204-usability-v1'), html)
+            self.assertIn(f'{page}.js?v=' + ('20261210-recorded-quotes-v1' if page == 'hareruya' else '20261204-usability-v1'), html)
             self.assertIn(f'{page}.css?v=20261204-usability-v1', html)
 
 

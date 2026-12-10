@@ -13,12 +13,12 @@
   <header class="topbar"><div><h1>CK ↔ 晴屋正价差榜</h1><p id="opportunityStatus" role="status">正在核对同版本英文报价…</p></div><strong class="opportunity-count"><span id="activeCount">0</span><small>EN · NM · 有货</small></strong></header>
   <nav class="app-tabs" aria-label="页面切换"><a class="tab-link" href="./index.html">CK 单卡查询</a><a class="tab-link" href="./hareruya.html">晴屋日本</a><a class="tab-link" href="./hareruya-movers.html">晴屋涨跌榜</a><a class="tab-link active" href="./hareruya-opportunities.html" aria-current="page">CK → 晴屋价差</a><a class="tab-link" href="./social.html">总店 X 公告</a></nav>
   <main class="rank-main">
-    <p class="opportunity-notice"><strong>此页默认只看有货的近期候选。</strong>未入榜不代表没有报价；旧价、缺货与更多店铺的差价请到 <a href="./opportunities.html">全部店铺差价页</a>，选择“全部价差”。</p>
+    <p class="opportunity-notice"><strong>此页默认查看有货的正价差，不按报价日期排除。</strong>“全部价差”也包含缺货与库存未知，并保留原报价时间。更多店铺请到 <a href="./opportunities.html">全部店铺差价页</a>。</p>
     <div class="opportunity-directions" role="group" aria-label="交易方向"><button type="button" data-direction="forward" aria-pressed="true">CK 买入 → 晴屋回收</button><button type="button" data-direction="reverse" aria-pressed="false">晴屋买入 → CK 现金回收 · 70%</button></div>
     <div class="opportunity-rule"><strong id="directionRule">CK NM 售价折合日元 + 已填费用 &lt; 晴屋英文 NM 回收价</strong><span id="membershipSummary">自动维护</span></div>
     <div class="opportunity-scopes" role="group" aria-label="报价范围">
-      <button type="button" data-scope="live" aria-pressed="true">最新核价候选 <span id="scopeLiveCount">0</span></button>
-      <button type="button" data-scope="history" aria-pressed="false">历史潜在价差 · 待核价 <span id="scopeHistoryCount">0</span></button>
+      <button type="button" data-scope="live" aria-pressed="true">有货 <span id="scopeLiveCount">0</span></button>
+      <button type="button" data-scope="history" aria-pressed="false">全部价差 <span id="scopeHistoryCount">0</span></button>
     </div>
     <div class="rank-toolbar">
       <input id="opportunitySearch" type="search" placeholder="牌名、系列、编号或 CK SKU" aria-label="搜索价差榜">
@@ -42,17 +42,17 @@
       <p id="opportunityEmpty" class="rank-empty" hidden>当前范围没有符合筛选条件的记录</p>
       <div class="rank-pager"><button type="button" id="previousOpportunities" aria-label="上一页">‹</button><span id="opportunityPage">1 / 1</span><button type="button" id="nextOpportunities" aria-label="下一页">›</button></div>
     </section>
-    <details class="opportunity-audit"><summary>最近自动入榜 / 移除记录 <span id="eventCount"></span></summary><div class="opportunity-event-toolbar"><select id="eventFilter" aria-label="调整类型"><option value="">全部调整</option><option value="added">自动入榜</option><option value="removed">自动移除</option></select><small>近 7 天，最多显示 50 条</small></div><div id="opportunityEvents"></div></details>
+    <details class="opportunity-audit"><summary>采集任务历史记录 <span id="eventCount"></span></summary><div class="opportunity-event-toolbar"><select id="eventFilter" aria-label="调整类型"><option value="">全部调整</option><option value="added">自动入榜</option><option value="removed">自动移除</option></select><small>近 7 天，最多显示 50 条；不决定本页筛选</small></div><div id="opportunityEvents"></div></details>
     <details class="opportunity-audit"><summary>全量核验覆盖 <span id="coverageSummary"></span></summary>
       <p id="reverseCoverage" class="opportunity-notice"></p><p id="captureProgress" class="capture-progress"></p>
       <button id="exportAudit" type="button" class="audit-export">导出全量核验明细</button>
       <h3 class="coverage-heading">版本核验</h3><dl id="identityReasons" class="opportunity-exclusions"></dl>
-      <h3 class="coverage-heading">晴屋报价时效</h3><dl id="quoteCoverage" class="opportunity-exclusions"></dl>
-      <details class="eligibility-audit"><summary>CK 买入方向未入榜原因</summary><dl id="excludedReasons" class="opportunity-exclusions"></dl></details>
+      <h3 class="coverage-heading">原始报价状态（仅展示）</h3><dl id="quoteCoverage" class="opportunity-exclusions"></dl>
+      <details class="eligibility-audit"><summary>采集任务原始统计（不决定本页筛选）</summary><dl id="excludedReasons" class="opportunity-exclusions"></dl></details>
       <div class="opportunity-source-links"><a href="./hareruya.html">全部晴屋原始报价</a><a href="https://api.cardkingdom.com/api/v2/pricelist" target="_blank" rel="noreferrer">CK 官方报价</a><a href="https://www.hareruyamtg.com/ja/purchase/" target="_blank" rel="noreferrer">晴屋官方回收</a><a href="https://open.er-api.com/v6/latest/USD" target="_blank" rel="noreferrer">汇率来源</a><a href="https://github.com/tdbxg/ck-mtg-buylist-viewer/actions/workflows/update-hareruya.yml" target="_blank" rel="noreferrer">更新任务</a></div>
     </details>
   </main>
   <script src="./pako_inflate.min.js?v=20260706-pako"></script>
-  <script src="./hareruya-opportunities.js?v=20261210-pending-v1"></script>
+  <script src="./hareruya-opportunities.js?v=20261210-no-age-v1"></script>
 </body>
 </html>

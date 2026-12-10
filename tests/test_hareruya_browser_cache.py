@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BrowserCacheTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js unavailable")
-    def test_cache_disabled_gzip_and_live_freshness(self):
+    def test_cache_disabled_gzip_and_recorded_quotes_keep_original_times(self):
         script = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -34,16 +34,17 @@ vm.runInThisContext(fs.readFileSync('japan-cache.js','utf8'));
   global.fetch = async () => new Response('{}');
   await assert.rejects(JapanCache.load('./prices.json', d => Array.isArray(d.items)));
   const source = fs.readFileSync('hareruya.js','utf8');
-  vm.runInThisContext(source.match(/function isFresh\(row\) \{[\s\S]*?\n\}/)[0]);
+  vm.runInThisContext(source.match(/function hasRecordedBuy\(row\) \{[\s\S]*?\n\}/)[0]);
   const row = {language:'EN',buy:{EN:0},buyCapturedAt:new Date().toISOString()};
-  assert.equal(isFresh(row),true);
-  assert.equal(isFresh({...row,buy:{}}),false);
-  assert.equal(isFresh({...row,captureError:'failed'}),false);
-  assert.equal(isFresh({...row,buyCapturedAt:'2099-01-01T00:00:00Z'}),false);
-  assert.equal(isFresh({...row,buyCapturedAt:'2020-01-01T00:00:00Z'}),false);
+  assert.equal(hasRecordedBuy(row),true);
+  assert.equal(hasRecordedBuy({...row,buy:{}}),false);
+  assert.equal(hasRecordedBuy({...row,captureError:'failed'}),true);
+  assert.equal(hasRecordedBuy({...row,buyCapturedAt:'2099-01-01T00:00:00Z'}),true);
+  assert.equal(hasRecordedBuy({...row,buyCapturedAt:'2020-01-01T00:00:00Z'}),true);
   global.state={payload:{meta:{freshItems:999},items:[{...row,buyCapturedAt:'2020-01-01T00:00:00Z'}]}};
   vm.runInThisContext(source.match(/function quoteCounts\(\) \{[\s\S]*?\n\}/)[0]);
-  assert.deepEqual(quoteCounts(),{fresh:0,stale:1});
+  assert.deepEqual(quoteCounts(),{recorded:1,missing:0,failed:0});
+  assert.equal(state.payload.items[0].buyCapturedAt,'2020-01-01T00:00:00Z');
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
         result = subprocess.run([shutil.which("node"), "-e", script],cwd=ROOT,capture_output=True,text=True)

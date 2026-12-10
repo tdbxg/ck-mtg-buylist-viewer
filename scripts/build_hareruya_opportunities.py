@@ -690,6 +690,7 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
                      "identityMethod": "explicitCollector" if re.search(r"\(\d+[A-Za-z★*-]*\)", markers) else "uniqueScryfallPrint" if card else "unverified",
                      "hareruyaSaleJpy": float(sale) if sale > 0 else None, "hareruyaNmQty": sale_qty,
                      "saleCapturedAt": row.get("saleCapturedAt"), "saleCaptureError": bool(row.get("saleCaptureError")),
+                     "retailVerified": row.get("retailVerified") is True,
                      "ckCashUsd": float(cash) if cash > 0 else None, "ckCashJpy": float(cash_jpy) if cash_jpy is not None else None,
                      "ckBuyingQty": buying_qty, "reverseCurrent": reverse_current,
                      "reverseEligible": bool(reverse_current and sale < cash_jpy * Decimal("0.7")),

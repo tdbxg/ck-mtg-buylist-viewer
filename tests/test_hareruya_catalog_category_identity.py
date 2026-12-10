@@ -7,10 +7,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-import hareruya_catalog_category_identity as directory_identity
 
 import test_japan_market_builder as market_fixture
 import test_hareruya_sld_star_identity as star_fixture
+import hareruya_catalog_category_identity as directory_identity
 from hareruya_capture import Document, listing_rows
 from hareruya_catalog_category_identity import (PAGES, PAGES_SHA256, canonical_bytes, SOURCE_FIELDS,
     catalog_category_descriptor, catalog_category_pair_evidence, revalidate_catalog_category_evidence,

@@ -43,7 +43,7 @@ assert(core.matchesStock({sale:{store:'dorasuta_otaroad_mtg',quantity:3}},'japan
 assert(core.matchesStock({sale:{store:'new_shop',quantity:3}},'japan_in_stock',0,[{id:'new_shop'}]));
 """)
 
-    def test_stock_and_language_filters_do_not_promote_stale_prices(self):
+    def test_stock_and_language_filters_keep_original_prices_without_age_gate(self):
         self.run_js(r"""
 const assert=require('node:assert/strict'),core=require('./market-core.js');
 const now=Date.parse('2026-12-04T00:00:00Z'),settings={feeCny:5,taxPercent:10,ckPayout:70};
@@ -60,17 +60,20 @@ assert(!core.matchesOpportunityFilters(current,{maxCost:0}));
 assert(core.matchesOpportunityFilters(current,{maxCost:''}));
 for(const patch of [{capturedAt:'2026-10-01T00:00:00Z'},{failed:true},{sourceDocumentDate:'2026-11-13'}]){
  const old=calculated({...row,buy:{...row.buy,...patch}});
- assert(!old.calculation.recent);
+ assert(old.calculation.inStock);
+ assert.equal(old.calculation.net,current.calculation.net,'age and update failure do not rewrite observed prices');
+ if(patch.failed)assert(old.calculation.reasons.some(reason=>reason.includes('回收价更新异常')));
+ else assert(!old.calculation.reasons.some(reason=>reason.includes('需重新核价')));
  assert(core.matchesOpportunityFilters(old,{stockFilter:'in_stock',minStock:2}),'stock is independent of quote freshness');
 }
 const unknown=calculated({...row,sale:{...row.sale,quantity:null}});
-assert(!unknown.calculation.recent);assert(unknown.calculation.reasons.includes('库存待确认'));
+assert(!unknown.calculation.inStock);assert(unknown.calculation.reasons.includes('库存待确认'));
 const unavailable=calculated({...row,sale:{...row.sale,quantity:0}});
-assert(!unavailable.calculation.recent);assert(unavailable.calculation.reasons.includes('当前缺货'));
+assert(!unavailable.calculation.inStock);assert(unavailable.calculation.reasons.includes('当前缺货'));
 const reverse=calculated({...row,sale:{...row.sale,store:'ck'},buy:{...row.buy,store:'hareruya'}});
 assert.equal(reverse.calculation.receive,2000,'CK retail price is not discounted by CK buylist payout');
 const oldFx={...current,calculation:core.calculate(row,settings,{...meta,fxSourceAt:'2026-11-01T00:00:00Z'},now)};
-assert(!oldFx.calculation.recent);assert(core.matchesOpportunityFilters(oldFx,{stockFilter:'in_stock'}));
+assert(oldFx.calculation.inStock);assert(oldFx.calculation.reasons.includes('汇率需更新'));assert(core.matchesOpportunityFilters(oldFx,{stockFilter:'in_stock'}));
 """)
 
     def test_filter_counts_pagination_preferences_and_full_filtered_csv(self):
@@ -92,11 +95,12 @@ assert(!oldFx.calculation.recent);assert(core.matchesOpportunityFilters(oldFx,{s
  let csv=await app.csv();assert.equal(csv.trim().split('\r\n').length,62,'export includes every filtered result');
  app.nodes.stockFilter.value='in_stock';app.nodes.stockFilter.events.change();
  assert.equal(app.nodes.resultCount.textContent,'59');assert.equal(app.scopes.all.textContent,'59');
- assert.equal(app.scopes.review.textContent,'1');assert.equal(app.scopes.live.textContent,'58');
- app.click({scope:'review'});assert.equal(app.nodes.resultCount.textContent,'1');
- assert.match(app.nodes.results.innerHTML,/售价需重新核价/);
+ assert.equal(app.scopes.review.textContent,'0');assert.equal(app.scopes.live.textContent,'59');
+ app.click({scope:'review'});assert.equal(app.nodes.resultCount.textContent,'0');
+ app.click({scope:'live'});assert.equal(app.nodes.resultCount.textContent,'59');
+ assert.match(app.nodes.results.innerHTML,/Card 2</);assert.doesNotMatch(app.nodes.results.innerHTML,/售价需重新核价/);
  app.watch(['r2','r4']);app.nodes.watched.checked=true;app.nodes.watched.events.change();
- assert.equal(app.scopes.all.textContent,'2');assert.equal(app.scopes.live.textContent,'1');assert.equal(app.scopes.review.textContent,'1');
+ assert.equal(app.scopes.all.textContent,'2');assert.equal(app.scopes.live.textContent,'2');assert.equal(app.scopes.review.textContent,'0');
  app.click({scope:'all'});assert.equal(app.nodes.resultCount.textContent,'2');
  csv=await app.csv();assert.equal(csv.trim().split('\r\n').length,3);
  app.nodes.clearFilters.events.click();

@@ -76,7 +76,9 @@
     const receive = Number(row.buy.priceJpy) * (row.buy.store === 'ck' ? settings.ckPayout / 100 : 1);
     const fees = Number(settings.feeCny) / Number(meta.jpyCny) + cost * Number(settings.taxPercent) / 100;
     const net = receive - cost - fees;
-    const reasons = [...(row.reasons || [])];
+    // Older published payloads carry age-only review messages. Quote age does
+    // not change recorded prices or stock; actual update failures remain visible.
+    const reasons = (row.reasons || []).filter(reason => !['售价需重新核价', '回收价需重新核价'].includes(reason));
     const stock = stockState(row);
     const stockReason = stock === 'unknown' ? '库存待确认' : stock === 'out_of_stock' ? '当前缺货' : '';
     if (stockReason && !reasons.includes(stockReason)) reasons.push(stockReason);
@@ -84,10 +86,11 @@
       if (reason && !reasons.includes(reason)) reasons.push(reason);
     }
     for (const [title, q] of [['售价', row.sale], ['回收价', row.buy]]) {
-      if (!quoteFresh(q, q.store === 'ck' ? 6 : 24, now) && !reasons.includes(title + '需重新核价')) reasons.push(title + '需重新核价');
+      const warning = title + '更新异常，保留原报价';
+      if (q.failed && !reasons.includes(warning)) reasons.push(warning);
     }
     if ((row.sale.store === 'ck' || row.buy.store === 'ck') && !fresh(meta.fxSourceAt, 72, now) && !reasons.includes('汇率需更新')) reasons.push('汇率需更新');
-    return {cost, receive, fees, net, percent: net / (cost + fees) * 100, reasons, recent: reasons.length === 0};
+    return {cost, receive, fees, net, percent: net / (cost + fees) * 100, reasons, inStock: stock === 'in_stock'};
   }
   const searchText = row => [row.name, row.rawName, row.nameJa, row.cn, row.set, row.rawSet, row.collectorNumber, row.scryfallId, row.sourceProductId, row.variant].join(' ').normalize('NFKC').toLowerCase();
   function search(row, query) {

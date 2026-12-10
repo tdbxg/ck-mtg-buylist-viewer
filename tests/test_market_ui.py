@@ -22,7 +22,7 @@ vm.runInNewContext(source.slice(0,source.indexOf('  function sourceInterrupted('
 const quote={id:'hareruya:1',store:'hareruya',condition:'NM',finish:'foil',verified:true,priceJpy:900,capturedAt:'2026-12-10T00:00:00Z',url:'https://example.test/quote'};
 const base={key:'print|foil|EN',id:'route1',name:'Example Card',set:'pfin',collectorNumber:'1s',productType:'card',language:'EN',finish:'foil',condition:'NM',quotes:[quote]};
 const sale={...quote,store:'ck',quantity:1,priceJpy:500,currency:'JPY'};
-const route={...base,sale,buy:quote,calculation:{net:400,percent:80,recent:false,reasons:['需重新核价']}};
+const route={...base,sale,buy:quote,calculation:{net:400,percent:80,inStock:false,reasons:['库存待确认']}};
 for(const [type,label] of [['prerelease','售前赛版'],['promopack','促销章版']]){
  for(const [finish,finishLabel] of [['foil','★ 普通闪卡'],['nonfoil','非闪']]){
   const promoEvidence={promoType:type};
@@ -48,7 +48,7 @@ assert.doesNotMatch(sealed,/promo-tag|售前赛版|促销章版/,'sealed product
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
-    def test_fees_currency_discount_and_freshness(self):
+    def test_fees_currency_discount_and_stock_independent_of_quote_age(self):
         script = r"""
 const assert=require('node:assert/strict');
 const core=require('./market-core.js');
@@ -57,14 +57,16 @@ const row={sale:{priceJpy:1000,store:'hareruya',quantity:1,capturedAt:'2026-12-0
 const meta={jpyCny:.05,fxSourceAt:'2026-12-03T00:00:00Z'};
 const result=core.calculate(row,{ckPayout:70,feeCny:5,taxPercent:10},meta,now);
 assert.equal(result.receive,1400);assert.equal(result.fees,200);assert.equal(result.net,200);
-assert.equal(result.recent,true);
+assert.equal(result.inStock,true);
 assert.equal(core.calculate({...row,buy:{...row.buy,store:'bigmagic'}},{ckPayout:70,feeCny:0,taxPercent:0},meta,now).net,1000);
-assert.equal(core.calculate(row,{ckPayout:70,feeCny:0,taxPercent:0},meta,now+86400000).recent,false);
+assert.equal(core.calculate(row,{ckPayout:70,feeCny:0,taxPercent:0},meta,now+86400000).inStock,true);
 assert.equal(core.fresh('2099-01-01T00:00:00Z',24,now),false);
 const pdf={...row.buy,store:'dorasuta_otaroad_mtg',sourceDocumentDate:'2026-11-13'};
 assert.equal(core.quoteFresh(pdf,24,now),false);
 assert.equal(core.quoteFresh({...pdf,sourceDocumentDate:'2026-12-04'},24,now),true);
-assert.equal(core.calculate({...row,buy:pdf},{ckPayout:70,feeCny:0,taxPercent:0},meta,now).recent,false);
+assert.equal(core.calculate({...row,buy:pdf},{ckPayout:70,feeCny:0,taxPercent:0},meta,now).inStock,true);
+assert(!core.calculate({...row,buy:pdf},{ckPayout:70,feeCny:0,taxPercent:0},meta,now).reasons.some(reason=>reason.includes('需重新核价')));
+assert.equal(pdf.sourceDocumentDate,'2026-11-13','old original document date is not refreshed');
 assert.equal(core.search({name:'Chrome Mox',set:'slz',collectorNumber:'340'},'SLZ 340'),true);
 assert.equal(core.search({name:'Chrome Mox',set:'slz',collectorNumber:'340'},'SLZ 219'),false);
 """
