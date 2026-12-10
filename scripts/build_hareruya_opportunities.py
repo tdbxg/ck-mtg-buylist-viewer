@@ -27,6 +27,8 @@ from print_treatments import (hareruya_treatment, ck_treatment,
                               official_treatment_supported, scryfall_finish, ck_print_number_conflict)
 from hareruya_promo_identity import (hareruya_promo_descriptor, resolve_hareruya_promo,
                                      official_promo_type, ck_promo_evidence, promo_pair_evidence)
+from hareruya_rainbow_identity import (resolve_hareruya_rainbow, hareruya_rainbow_evidence,
+                                       ck_rainbow_pair_matches)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -195,6 +197,10 @@ def hareruya_identity(row, resolutions=None, at=None):
         return None, "numberMissing"
     if not title_number or number(title_number[1]) != collector or f"[{raw_set}]" not in title:
         return None, "identityMismatch"
+    if code == 'sld' and finish == 'foil':
+        repaired = resolve_hareruya_rainbow(row, resolutions, at)
+        if repaired is not None:
+            return repaired
     return (code, collector, finish), ""
 
 
@@ -352,6 +358,13 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), number(exact.get("collector_number"))) != identity[:2]:
         return False
+    rainbow = exact.get('hareruyaRainbowSplitEvidence')
+    if rainbow and not ck_rainbow_pair_matches(card, rainbow):
+        return False
+    if rainbow and number(row.get('collectorNumber')) != number(exact.get('collector_number')):
+        evidence = hareruya_rainbow_evidence(row, rainbow)
+        if not evidence or evidence['scryfallId'] != card['scryfallId']:
+            return False
     if hareruya_promo_descriptor(row):
         proof = promo_pair_evidence(row, card, exact)
         return bool(proof and proof['finish'] == identity[2])
@@ -473,6 +486,10 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1]['nameRepairEvidence'] = row['nameRepairEvidence']
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+            if rainbow:
+                rows[-1]['hareruyaIdentityRepairEvidence'] = rainbow
+                rows[-1]['identityMethod'] = 'explicitSLDRainbowFoilStarSplit'
             promo = promo_pair_evidence(row, card, exact)
             if promo:
                 rows[-1]['promoEvidence'] = promo
@@ -539,6 +556,9 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "hareruyaUrl": f"https://www.hareruyamtg.com/ja/purchase/detail/{row['productId']}?lang=EN",
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
+        rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+        if rainbow:
+            items[-1]['hareruyaIdentityRepairEvidence'] = rainbow
         promo = promo_pair_evidence(row, card, exact)
         if promo:
             items[-1]['promoEvidence'] = promo

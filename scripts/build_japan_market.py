@@ -23,6 +23,8 @@ from collect_japan_shops import ALIASES, index_prints, resolve
 from hareruya_bulk_prints import read_cards, build_ck_foil_split_proofs, repair_ck_foil_split
 from hareruya_promo_identity import (SOURCE_FIELDS as PROMO_SOURCE_FIELDS, ck_promo_evidence,
                                     promo_pair_evidence, revalidate_promo_evidence)
+from hareruya_rainbow_identity import (METHOD as RAINBOW_METHOD, SOURCE_FIELDS as RAINBOW_SOURCE_FIELDS,
+    hareruya_rainbow_evidence, revalidate_hareruya_rainbow_evidence, ck_rainbow_pair_matches)
 from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key, hareruya_identity
@@ -38,7 +40,7 @@ from print_treatments import (SUPPORTED_TREATMENTS, hareruya_treatment, ck_treat
 ROOT = Path(__file__).resolve().parents[1]
 CARD_FIELDS = ('name', 'nameJa', 'cn', 'set', 'rawSet', 'collectorNumber', 'language',
                'foil', 'finish', 'image', 'scryfallId', 'productType', 'condition',
-               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus', 'cnSource', 'productTypeEvidence', 'sourceLanguage', 'languageStatus', 'treatmentEvidence', 'variant', 'promoEvidence')
+               'conditionRaw', 'unit', 'sourceProductId', 'matchStatus', 'cnSource', 'productTypeEvidence', 'sourceLanguage', 'languageStatus', 'treatmentEvidence', 'variant', 'promoEvidence', 'hareruyaIdentityRepairEvidence')
 
 
 def read(name, root=None, default=None):
@@ -214,6 +216,8 @@ def key(sid, foil, lang, finish=None):
 
 def ck_finish_from_reference(row, reference=None):
     reference = reference or {}
+    if reference.get('rainbowSplitProof'):
+        return 'foil' if ck_rainbow_pair_matches(row, reference['rainbowSplitProof']) else None
     exact = reference.get('treatmentPrint') or {}
     if set(exact.get('promo_types') or []) & {'prerelease', 'promopack'}:
         if reference.get('promoUnique') is not True: return None
@@ -400,7 +404,7 @@ def trusted_chinese_name(row, indexes):
     return '', 'unavailable'
 
 
-def identity_references(ck_cards, catalog_path, needed, source_rows=()):
+def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_split_proofs=None):
     references = {}
     treatment_sids = set()
     promo_prints = defaultdict(set)
@@ -429,6 +433,9 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=()):
                                   name_key(card.get('name')), finish)].add(card['id'])
             if card['id'] in needed:
                 references[card['id']] = {'name': card['name'], 'names': card_name_keys(card)}
+                if card.get('set') == 'sld' and 'rainbowfoil' in (card.get('promo_types') or []):
+                    references[card['id']]['rainbowPrint'] = {k: card.get(k) for k in
+                        ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types')}
                 if card['id'] in treatment_sids or set(card.get('promo_types') or []) & {'planeswalkerdeck', 'prerelease', 'promopack'}:
                     references[card['id']]['treatmentPrint'] = {k: card.get(k) for k in
                         ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types',
@@ -443,6 +450,10 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=()):
         if set(exact.get('promo_types') or []) & {'prerelease', 'promopack'}:
             reference['promoUnique'] = all(promo_prints[(exact['set'], number(exact['collector_number']),
                 name_key(exact['name']), finish)] == {sid} for finish in exact.get('finishes') or [])
+    for proof in (foil_split_proofs or {}).values():
+        target = proof['targetIdentity']
+        if proof['method'] == RAINBOW_METHOD and target['id'] in references:
+            references[target['id']]['rainbowSplitProof'] = proof
     return references
 
 
@@ -454,6 +465,26 @@ def name_matches_identity(row, references):
 def treatment_matches_identity(row, references):
     """Special treatments require source labels and an official physical print."""
     finish = row.get('finish')
+    rainbow = row.get('hareruyaIdentityRepairEvidence')
+    if rainbow:
+        current = references.get(row.get('scryfallId'), {}).get('rainbowSplitProof')
+        return bool(current and revalidate_hareruya_rainbow_evidence(rainbow, current)
+                    and rainbow['scryfallId'] == row.get('scryfallId') and finish == 'foil'
+                    and str(row.get('set') or '').lower() == current['targetIdentity']['set']
+                    and number(row.get('collectorNumber')) == number(current['targetIdentity']['collector_number']))
+    rainbow_print = references.get(row.get('scryfallId'), {}).get('rainbowPrint')
+    if row.get('store') == 'hareruya' and rainbow_print:
+        expected = (rainbow_print['set'], number(rainbow_print['collector_number']), finish)
+        # A saved catalog cannot turn the original numeric title into N★ just
+        # by keeping the target SID and removing its repair evidence. Recheck
+        # the current source title against the independent official printing.
+        source = {**row, 'set': row.get('rawSet') or str(row.get('set') or '').upper()}
+        if (str(row.get('set') or '').lower() != expected[0]
+                or number(row.get('collectorNumber')) != expected[1]
+                or finish not in (rainbow_print.get('finishes') or [])
+                or rainbow_print.get('lang') != 'en'
+                or hareruya_identity(source) != (expected, '')):
+            return False
     promo = row.get('promoEvidence')
     exact = references.get(row.get('scryfallId'), {}).get('treatmentPrint')
     if (row.get('store') == 'hareruya' and exact
@@ -570,6 +601,26 @@ def current_promo_source_matches(row, evidence):
                 and evidence.get('finish') in ('foil', 'nonfoil') and evidence.get('finish') == promo.get('finish'))
 
 
+def current_rainbow_source_matches(row, evidence):
+    saved = (evidence or {}).get('hareruyaIdentityRepairEvidence')
+    return bool(isinstance(saved, dict)
+                and {k: row.get(k) for k in RAINBOW_SOURCE_FIELDS} == saved.get('sourceRow')
+                and hareruya_rainbow_evidence(row, saved.get('proof')) == saved
+                and evidence.get('scryfallId') == saved.get('scryfallId')
+                and evidence.get('finish') == 'foil')
+
+
+def rainbow_source_evidence_required(row, evidence):
+    if not evidence:
+        return False
+    if evidence.get('hareruyaIdentityRepairEvidence') or (evidence.get('ckIdentityRepairEvidence') or {}).get('method') == RAINBOW_METHOD:
+        return True
+    if str(evidence.get('set') or '').lower() == 'sld' and re.fullmatch(r'\d+[★*]', str(evidence.get('collectorNumber') or '')):
+        expected = (('sld', number(evidence['collectorNumber']), evidence.get('finish')), '')
+        return hareruya_identity(row) != expected
+    return False
+
+
 def complete_promo_evidence(row, references):
     evidence = row.get('promoEvidence')
     exact = references.get(row.get('scryfallId'), {}).get('treatmentPrint')
@@ -602,13 +653,16 @@ def raw_records(hr, cr, matched, compare, catalog, extra):
             base.update(variant='Alternate Fourth Edition', matchStatus='variantUnverified', identityResolved=False)
             yield base
             continue
-        if current_promo_source_matches(row, evidence):
+        if current_rainbow_source_matches(row, evidence):
+            base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber', 'finish', 'hareruyaIdentityRepairEvidence')})
+            base.update(foil=True, matchStatus='verified', identityResolved=True)
+        elif current_promo_source_matches(row, evidence):
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber', 'finish', 'promoEvidence')})
             base.update(foil=evidence['finish'] == 'foil', matchStatus='verified', identityResolved=True)
         elif current_special_source_matches(row, evidence):
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber', 'finish', 'treatmentEvidence')})
             base.update(foil=None, matchStatus='verified', identityResolved=True)
-        elif evidence and not evidence.get('promoEvidence') and row.get('foil') is not None and evidence['finish'] == base['finish']:
+        elif evidence and not evidence.get('promoEvidence') and not rainbow_source_evidence_required(row, evidence) and row.get('foil') is not None and evidence['finish'] == base['finish']:
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber') if evidence.get(k)})
             base.update(matchStatus='verified', identityResolved=True)
         else:
@@ -663,7 +717,7 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'treatmentEvidence', 'variant', 'comment', 'quantityMeaning')},
             **{k: source[k] for k in ('sourceFile', 'sourcePage', 'sourceRow', 'sourceCol', 'sourceDocumentDate', 'sourceUpdatedAtRaw', 'perCustomerLimit') if source.get(k) is not None},
             **{k: source[k] for k in ('retailSource', 'stockStatus', 'stockEvidence', 'taxIncluded', 'priceEvidence') if k in source},
-            **{k: source[k] for k in ('sourceCollectorNumber', 'sourceScryfallSet', 'ckIdentityRepairEvidence', 'promoEvidence') if source.get(k) is not None},
+            **{k: source[k] for k in ('sourceCollectorNumber', 'sourceScryfallSet', 'ckIdentityRepairEvidence', 'promoEvidence', 'hareruyaIdentityRepairEvidence') if source.get(k) is not None},
             'sourceImage': source.get('sourceImage') or source.get('image'),
             'sourceName': source.get('sourceName') or source.get('name'),
             'sourceCn': source.get('sourceCn', source.get('cn')),
@@ -788,7 +842,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     ck['cards'] = [repair_ck_foil_split(row, foil_split_proofs) for row in ck['cards']]
     profile('after_ck_stream', cards=len(ck['cards']))
     needed = {r.get('scryfallId') for r in chain(records, retail_records) if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
-    references = identity_references(ck['cards'], path, needed, chain(records, retail_records))
+    references = identity_references(ck['cards'], path, needed, chain(records, retail_records), foil_split_proofs=foil_split_proofs)
     cn_indexes = chinese_name_index(ck['cards'])
     del needed
     profile('references_ready', references=len(references))
@@ -821,6 +875,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             identity_mismatches += 1
         elif row.get('identityResolved') and row.get('promoEvidence'):
             row['promoEvidence'] = complete_promo_evidence(row, references)
+        elif row.get('identityResolved') and row.get('hareruyaIdentityRepairEvidence'):
+            current = references[row['scryfallId']]['rainbowSplitProof']
+            row['hareruyaIdentityRepairEvidence'] = hareruya_rainbow_evidence(row['hareruyaIdentityRepairEvidence']['sourceRow'], current)
     usd_jpy = float(fx['rates']['JPY']); jpy_cny = float(hr['meta']['jpyCny'])
     cards = {}; buys = defaultdict(list); sales = defaultdict(list); quote_ids = set()
     def add_card(row, identity):
@@ -832,6 +889,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             cards[identity].update(key=identity, quotes=[])
         if row.get('promoEvidence') and treatment_matches_identity(row, references):
             cards[identity]['promoEvidence'] = row['promoEvidence']
+        if row.get('hareruyaIdentityRepairEvidence') and treatment_matches_identity(row, references):
+            cards[identity]['hareruyaIdentityRepairEvidence'] = row['hareruyaIdentityRepairEvidence']
         return cards[identity]
     record_store_counts = Counter(row['store'] for row in records)
     # Each normalized row is now used once, as the permanent offer/card graph
@@ -871,11 +930,14 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         if not price or row.get('retailVerified') is not True: continue
         if normalize(row)['productType'] != 'card': continue
         if proof.get('promoEvidence') and not current_promo_source_matches(row, proof): continue
+        if rainbow_source_evidence_required(row, proof) and not current_rainbow_source_matches(row, proof): continue
         if proof['finish'] not in ('foil', 'nonfoil') and not current_special_source_matches(row, proof): continue
         if not name_matches_identity(proof, references) or not name_matches_identity({**row, 'scryfallId': proof['scryfallId']}, references): continue
-        if not treatment_matches_identity(proof, references): continue
+        current_proof = {**proof, 'store': 'hareruya', 'rawSet': row.get('set'),
+                         'variation': row.get('variation'), 'language': row.get('language')}
+        if not treatment_matches_identity(current_proof, references): continue
         identity = key(proof['scryfallId'], proof['finish'] == 'foil', 'EN', proof['finish'])
-        source = normalize({**proof, 'sourceProductId': pid, 'sourceCn': row.get('cn'), 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
+        source = normalize({**current_proof, 'sourceProductId': pid, 'sourceCn': row.get('cn'), 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
         if source.get('promoEvidence'): source['promoEvidence'] = complete_promo_evidence(source, references)
         card = add_card(source, identity)
         sales[identity].append(make_offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),

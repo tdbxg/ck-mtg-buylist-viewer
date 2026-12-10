@@ -15,6 +15,7 @@ from secret_lair_identity import embedded_print, with_secret_lair_aliases
 from print_treatments import hareruya_treatment, ck_treatment, ck_print_number_conflict
 
 FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "illustration_id", "frame", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
+FIELDS += ('border_color', 'frame_effects', 'full_art', 'textless')
 
 
 def build_ck_foil_split_proofs(cards, source='', source_at=''):
@@ -24,10 +25,14 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
     artwork variants, promo finishes and ambiguous records are not aliases.
     """
     from build_hareruya_opportunities import name_key
+    from hareruya_rainbow_identity import build_rainbow_split_proofs, PRINT_FIELDS
     originals, foils = defaultdict(dict), defaultdict(dict)
+    rainbow_records = []
     fields = ('id', 'name', 'oracle_id', 'illustration_id', 'frame', 'lang', 'set',
               'collector_number', 'finishes', 'promo_types', 'oversized')
     for card in cards:
+        if card.get('set') == 'sld':
+            rainbow_records.append({k: card.get(k) for k in PRINT_FIELDS})
         if (card.get('lang') != 'en' or card.get('oversized') or card.get('promo_types')
                 or not all(card.get(k) for k in ('id', 'name', 'oracle_id', 'illustration_id', 'frame', 'set'))):
             continue
@@ -56,12 +61,14 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
             'sourceIdentity': original, 'targetIdentity': target,
             'source': source, 'sourceUpdatedAt': source_at,
             'relation': 'sameSetNameOracleArtworkFrameAndUniqueFoilOnlyStarCollector'}
+    result.update(build_rainbow_split_proofs(rainbow_records, source, source_at))
     return result
 
 
 def repair_ck_foil_split(card, proofs):
     """Use a proven finish split without altering a CK quote or source ID."""
     from build_hareruya_opportunities import name_key, number, NON_ENGLISH
+    from hareruya_rainbow_identity import METHOD as RAINBOW_METHOD, ck_rainbow_source_matches
     proof = proofs.get(card.get('scryfallId'))
     if not proof or card.get('foil') is not True:
         return card
@@ -69,6 +76,9 @@ def repair_ck_foil_split(card, proofs):
     # Revalidate the saved proof itself, rather than trusting a persisted flag.
     rebuilt = build_ck_foil_split_proofs(iter([original, target]), proof.get('source', ''), proof.get('sourceUpdatedAt', ''))
     if rebuilt.get(original.get('id')) != proof:
+        return card
+    rainbow = proof.get('method') == RAINBOW_METHOD
+    if rainbow and not ck_rainbow_source_matches(card, proof):
         return card
     # The general CK conflict check tolerates legacy suffix omissions. This
     # proof covers only N -> N★, so an explicit N a/b/etc. cannot use it.
@@ -79,8 +89,8 @@ def repair_ck_foil_split(card, proofs):
     if (card.get('scryfallId') != original['id']
             or str(card.get('scryfallSet') or '').lower() != original['set']
             or number(card.get('collectorNumber')) != number(original['collector_number'])
-            or name_key(card.get('name')) != name_key(original['name'])
-            or (card.get('ckName') and name_key(card['ckName']) != name_key(original['name']))
+            or (not rainbow and name_key(card.get('name')) != name_key(original['name']))
+            or (not rainbow and card.get('ckName') and name_key(card['ckName']) != name_key(original['name']))
             or ck_treatment(card, original) != 'foil' or ck_print_number_conflict(card, original)
             or NON_ENGLISH.search(str(card.get('edition') or '') + ' ' + str(card.get('variation') or ''))):
         return card
@@ -144,8 +154,10 @@ def acquire(cache_dir, at):
 
 
 def build_proofs(cards, hareruya, at, source, source_at):
-    from build_hareruya_opportunities import SET_ALIASES, name_key, card_name_keys, resolution_key, without_names
+    from build_hareruya_opportunities import SET_ALIASES, name_key, card_name_keys, resolution_key, without_names, number
     from hareruya_promo_identity import hareruya_promo_descriptor, promo_resolution_key
+    from hareruya_rainbow_identity import (METHOD as RAINBOW_METHOD,
+        hareruya_rainbow_evidence, rainbow_resolution_key)
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     for original_row in hareruya.get("items", []):
@@ -199,13 +211,25 @@ def build_proofs(cards, hareruya, at, source, source_at):
         for key in keys:
             groups[key][card["id"]] = exact
     resolutions = {}
-    for source_id, proof in build_ck_foil_split_proofs(iter(identities.values()), source, source_at).items():
+    split_proofs = build_ck_foil_split_proofs(iter(identities.values()), source, source_at)
+    rainbow_by_number = defaultdict(list)
+    for source_id, proof in split_proofs.items():
         identities[source_id]['ckFoilSplitEvidence'] = proof
+        if proof['method'] == RAINBOW_METHOD:
+            rainbow_by_number[number(proof['sourceIdentity']['collector_number'])].append(proof)
+            identities[proof['targetIdentity']['id']]['hareruyaRainbowSplitEvidence'] = proof
     for row, code, finish in targets:
         key = resolution_key(row, code, finish)
         resolutions[key] = {"source":source, "sourceUpdatedAt":source_at, "acquiredAt":at,
                             "checkedAt":source_at, "complete":True, "method":"officialDefaultCardsBulk",
                             "cards":list(groups[(name_key(row.get("name")), code)].values())}
+        if code == 'sld' and finish == 'foil' and any(
+                hareruya_rainbow_evidence(row, proof)
+                for proof in rainbow_by_number.get(number(row.get('collectorNumber')), [])):
+            resolutions[rainbow_resolution_key(row)] = {
+                'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+                'checkedAt': source_at, 'complete': True, 'method': 'completeSLDRainbowSplitGroup',
+                'cards': list(groups[(name_key(row.get('name')), code)].values())}
     for row, code in promo_targets:
         resolutions[promo_resolution_key(row)] = {
             'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
