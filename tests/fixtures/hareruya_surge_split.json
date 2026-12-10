@@ -1,0 +1,82 @@
+{
+  "official": [
+    {
+      "id": "49dfee68-c242-4579-94b1-c23238f8c87d",
+      "name": "Aberrant",
+      "oracle_id": "46b5f12e-9fe5-44f6-b895-ee8c33205521",
+      "illustration_id": "d9a1f2d6-53c8-4de6-917d-1d0d46664b37",
+      "frame": "2015",
+      "lang": "en",
+      "set": "40k",
+      "collector_number": "86",
+      "finishes": [
+        "nonfoil"
+      ],
+      "promo_types": [
+        "universesbeyond"
+      ],
+      "oversized": false,
+      "flavor_name": null,
+      "printed_name": null,
+      "card_faces": null,
+      "secretLairAliasEvidence": null,
+      "layout": "normal",
+      "type_line": "Creature — Tyranid Mutant",
+      "attraction_lights": null,
+      "border_color": "black",
+      "frame_effects": null,
+      "full_art": false,
+      "textless": false,
+      "digital": false
+    },
+    {
+      "id": "c6559806-08b8-4a1f-ad93-9a38f67a1252",
+      "name": "Aberrant",
+      "oracle_id": "46b5f12e-9fe5-44f6-b895-ee8c33205521",
+      "illustration_id": "d9a1f2d6-53c8-4de6-917d-1d0d46664b37",
+      "frame": "2015",
+      "lang": "en",
+      "set": "40k",
+      "collector_number": "86★",
+      "finishes": [
+        "foil"
+      ],
+      "promo_types": [
+        "surgefoil",
+        "universesbeyond"
+      ],
+      "oversized": false,
+      "flavor_name": null,
+      "printed_name": null,
+      "card_faces": null,
+      "secretLairAliasEvidence": null,
+      "layout": "normal",
+      "type_line": "Creature — Tyranid Mutant",
+      "attraction_lights": null,
+      "border_color": "black",
+      "frame_effects": null,
+      "full_art": false,
+      "textless": false,
+      "digital": false
+    }
+  ],
+  "source": {
+    "productId": "119138",
+    "name": "Aberrant",
+    "language": "EN",
+    "set": "40K-SF",
+    "collectorNumber": "086",
+    "foil": true,
+    "variation": "【EN】【サージ・Foil】(086)《アベラント/Aberrant》[40K-SF] 緑U"
+  },
+  "ck": {
+    "sku": "SF40K-086",
+    "name": "Aberrant",
+    "ckName": "Aberrant",
+    "scryfallId": "49dfee68-c242-4579-94b1-c23238f8c87d",
+    "scryfallSet": "40k",
+    "collectorNumber": "86",
+    "variation": "Surge Foil",
+    "foil": true
+  }
+}

@@ -1,14 +1,14 @@
 """Exact promotional physical prints, kept separate from ordinary editions.
 
 Promo provenance is a print dimension, not a substitute for actual foil.
-Only explicit, numbered source titles are supported here.
+Unnumbered PRE categories require a unique match in the complete event group.
 """
 import re
 
 PROMOS = {
     'prerelease': {'marker': '■プレリリース■', 'suffix': 's',
                    'ckVariation': 'Prerelease Foil',
-                   'allowed': {'prerelease', 'datestamped', 'universesbeyond'}},
+                   'allowed': {'prerelease', 'datestamped', 'universesbeyond', 'setpromo'}},
     'promopack': {'marker': '■プロモスタンプ付■', 'suffix': 'p',
                  'ckVariation': 'Promo Pack',
                  'allowed': {'promopack', 'stamped', 'setpromo', 'universesbeyond'}},
@@ -43,15 +43,20 @@ def hareruya_promo_descriptor(row):
     if kind == 'prerelease' and finish != 'foil':
         return None
     raw_set = str(row.get('set') or '')
-    pattern = r'(?:Pスタンプ_)?([A-Z0-9]{2,5})' if kind == 'promopack' else r'([A-Z0-9]{2,5})'
+    pattern = r'(?:Pスタンプ_)?([A-Z0-9]{2,5})' if kind == 'promopack' else r'([A-Z0-9]{2,5})(-PRE)?'
     match = re.fullmatch(pattern, raw_set)
     numbers = re.findall(r'\((\d+[A-Za-z★*-]*)\)', markers)
     collector = number(row.get('collectorNumber'))
-    if (not match or not re.fullmatch(r'\d+', collector) or len(numbers) != 1
-            or number(numbers[0]) != collector or re.findall(r'\[([^\]]+)\]', markers) != [raw_set]):
+    if not match or re.findall(r'\[([^\]]+)\]', markers) != [raw_set]:
         return None
+    no_number = kind == 'prerelease' and bool(match[2]) and not numbers and not row.get('collectorNumber')
+    if not no_number:
+        if (len(numbers) != 1 or number(numbers[0]) != collector
+                or not re.fullmatch(r'\d+' + (r'p?' if kind == 'promopack' else ''), collector)):
+            return None
+        collector = collector.removesuffix('p') + spec['suffix']
     return {'promoType': kind, 'finish': finish, 'baseSet': match[1].lower(),
-            'set': 'p' + match[1].lower(), 'collectorNumber': collector + spec['suffix']}
+            'set': 'p' + match[1].lower(), 'collectorNumber': '' if no_number else collector}
 
 
 def official_promo_type(exact, finish):
@@ -67,7 +72,8 @@ def official_promo_type(exact, finish):
     kind = kinds[0]
     if (types - PROMOS[kind]['allowed']
             or not re.fullmatch(r'\d+' + PROMOS[kind]['suffix'], str(exact.get('collector_number') or ''))
-            or (kind == 'prerelease' and finish != 'foil')):
+            or (kind == 'prerelease' and (finish != 'foil'
+                or ('setpromo' in types and 'datestamped' not in types)))):
         return None
     return kind
 
@@ -77,7 +83,7 @@ def hareruya_promo_matches(row, exact):
     desc = hareruya_promo_descriptor(row)
     return bool(desc and official_promo_type(exact, desc['finish']) == desc['promoType']
                 and exact.get('set') == desc['set']
-                and number(exact.get('collector_number')) == desc['collectorNumber']
+                and (not desc['collectorNumber'] or number(exact.get('collector_number')) == desc['collectorNumber'])
                 and names_match_print(row, exact))
 
 
@@ -123,13 +129,21 @@ def ck_promo_evidence(card, exact):
     return {'promoType': kind, 'finish': finish, 'scryfallId': exact['id']}
 
 
-def promo_pair_evidence(row, card, exact):
+def promo_pair_evidence(row, card, exact, candidates=None):
     """Corroborate both shop labels against the same separate promo printing."""
     desc = hareruya_promo_descriptor(row)
     ck = ck_promo_evidence(card, exact)
     if (not desc or not ck or desc['promoType'] != ck['promoType'] or desc['finish'] != ck['finish']
             or not hareruya_promo_matches(row, exact)):
         return None
+    if not desc['collectorNumber']:
+        saved_group = exact.get('hareruyaPromoCandidates') or {}
+        group = candidates if candidates is not None else (saved_group.get('cards') if saved_group.get('complete') is True else None)
+        if group is None:
+            return None
+        matches = {c.get('id') for c in group if c.get('id') and hareruya_promo_matches(row, c)}
+        if matches != {exact['id']}:
+            return None
     return {'method': 'explicitSourcePromoAndExactPhysicalPrinting',
             'promoType': desc['promoType'], 'finish': desc['finish'], 'scryfallId': exact['id'],
             'hareruya': {k: row.get(k) for k in SOURCE_FIELDS},
@@ -137,7 +151,7 @@ def promo_pair_evidence(row, card, exact):
             'official': {k: exact.get(k) for k in OFFICIAL_FIELDS}}
 
 
-def revalidate_promo_evidence(evidence, exact):
+def revalidate_promo_evidence(evidence, exact, candidates=None):
     """Re-check against an independently loaded complete catalog record.
 
     Older proofs omitted name evidence, especially the individual names of
@@ -147,7 +161,7 @@ def revalidate_promo_evidence(evidence, exact):
     """
     if not isinstance(evidence, dict):
         return False
-    rebuilt = promo_pair_evidence(evidence.get('hareruya') or {}, evidence.get('ck') or {}, exact)
+    rebuilt = promo_pair_evidence(evidence.get('hareruya') or {}, evidence.get('ck') or {}, exact, candidates)
     if rebuilt is None or not isinstance(evidence.get('official'), dict):
         return False
     missing_names = set(OFFICIAL_NAME_FIELDS) - evidence['official'].keys()

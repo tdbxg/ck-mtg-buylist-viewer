@@ -7,7 +7,7 @@ from secret_lair_identity import (official_variation_aliases, strip_official_var
 SUPPORTED_TREATMENTS = frozenset({
     'nonfoil', 'foil', 'etched', 'halofoil', 'surgefoil', 'galaxyfoil',
     'confettifoil', 'raisedfoil', 'texturedfoil', 'neonink', 'gilded',
-    'stepandcompleat', 'poolpartyfoil', 'gleaminggold',
+    'stepandcompleat', 'poolpartyfoil', 'gleaminggold', 'ripplefoil', 'silverfoil',
 })
 supported_treatments = SUPPORTED_TREATMENTS
 HARERUYA_TAGS = {
@@ -17,6 +17,7 @@ HARERUYA_TAGS = {
     'テクスチャー・foil': 'texturedfoil', 'ネオンインク・foil': 'neonink',
     '箔押し・foil': 'gilded', 's&c・foil': 'stepandcompleat',
     'pool party・foil': 'poolpartyfoil',
+    'リップル・foil': 'ripplefoil', '銀幕・foil': 'silverfoil',
 }
 CK_PATTERNS = {
     'etched': r'\b(?:foil[\s-]+etched|etched(?:[\s-]+foil)?)\b',
@@ -31,12 +32,14 @@ CK_PATTERNS = {
     'stepandcompleat': r'\bstep[\s-]+(?:and|&)[\s-]+compleat[\s-]+foil\b',
     'poolpartyfoil': r'\bpool[\s-]+party[\s-]+foil\b',
     'gleaminggold': r'\bgleaming[\s-]+gold[\s-]+foil\b',
+    'ripplefoil': r'\bripple[\s-]+foil\b',
+    'silverfoil': r'\bsilver(?:[\s-]+screen)?[\s-]+foil\b',
 }
 # Any remaining treatment, signing, numbering or source-specific variant must
 # stay unaligned. A recognized finish never excuses another unknown marker.
 UNSUPPORTED = re.compile(
     r'serial|signed|signature|etched|surge|textured|galaxy|gilded|confetti|fracture|'
-    r'double.?rainbow|step.and.compleat|neon|halo|mana.?foil|'
+    r'double.?rainbow|step.and.compleat|neon|halo|mana.?foil|ripple|silver.?foil|silver.?screen|リップル|銀幕|'
     r'raised|pool.party|out.of.sight|dazzle|oil.?slick|gleaming.?gold|headliner|きらめく黄金|ヘッドライナー|\b\d+\s*/\s*\d+\b|シリアル|サイン|エッチング|サージ|'
     r'テクスチャ|ギャラクシー|ダブルレインボウ|金箔|箔押し|ハロー|レイズド|'
     r'ドラフト・セットブースター|コレクター.*ブースター|prerelease|promopack|stamp|'
@@ -49,6 +52,35 @@ def scryfall_finish(treatment):
     if treatment not in SUPPORTED_TREATMENTS:
         return None
     return treatment if treatment in ('foil', 'nonfoil', 'etched') else 'foil'
+
+
+def dbl_silver_print(exact):
+    """DBL booster cards have one named foil process, corroborated by Wizards.
+
+    https://magic.wizards.com/en/news/feature/innistrad-double-feature-product-overview-2021-11-15
+    This product rule does not classify any other set's generic foil.
+    """
+    return bool(exact and exact.get('set') == 'dbl' and exact.get('lang') == 'en'
+                and not exact.get('oversized') and not exact.get('promo_types')
+                and re.fullmatch(r'\d+', str(exact.get('collector_number') or ''))
+                and 1 <= int(exact['collector_number']) <= 534
+                and set(exact.get('finishes') or []) == {'foil', 'nonfoil'})
+
+
+def dbl_product_evidence(exact):
+    if not dbl_silver_print(exact):
+        return None
+    return {'method': 'officialDBLBoosterSilverScreenFoil', 'officialSet': 'dbl',
+            'collectorNumber': exact['collector_number'], 'treatment': 'silverfoil',
+            'source': 'https://magic.wizards.com/en/news/feature/innistrad-double-feature-product-overview-2021-11-15',
+            'scope': 'DBL booster cards 1-534; the product foil slot is Silver screen foil'}
+
+
+def named_ck_names_match(card, exact):
+    from build_hareruya_opportunities import card_name_keys, name_key
+    names = card_name_keys(exact)
+    return bool(card.get('name') and card.get('ckName')
+                and name_key(card['name']) in names and name_key(card['ckName']) in names)
 
 
 def hareruya_treatment(title):
@@ -88,6 +120,14 @@ def ck_treatment(card, exact=None):
         return None
     markers = re.sub(r'\brainbow[\s-]+foil\b', 'Foil', markers, flags=re.I)
     anchored = bool(exact and exact.get('id') == card.get('scryfallId') and exact.get('lang') == 'en')
+    if anchored and card.get('foil') is True and dbl_silver_print(exact):
+        canonical = lambda n: str(n or '').lstrip('0') or '0'
+        if (named_ck_names_match(card, exact)
+                and card.get('scryfallSet') == 'dbl' and card.get('edition') == 'Innistrad: Double Feature'
+                and canonical(card.get('collectorNumber')) == canonical(exact['collector_number'])
+                and (not markers or (re.fullmatch(r'\d+', markers)
+                    and canonical(markers) == canonical(exact['collector_number'])))):
+            return 'silverfoil'
     # Product/event descriptors are not new foil processes. Every descriptor
     # below is corroborated by this exact official physical print's metadata.
     if anchored:
@@ -143,6 +183,20 @@ def ck_treatment(card, exact=None):
                                  and 'etched' in (exact.get('finishes') or []))
         if ordinary or not (card.get('foil') is True or etched_legacy_boolean):
             return None
+        if found[0] in ('ripplefoil', 'silverfoil'):
+            if anchored and not named_ck_names_match(card, exact):
+                return None
+            # These new processes accept only explicit, corroborated frame
+            # descriptors. "Unknown Silver Foil" is still an unknown rival.
+            rest = re.sub(r'^\s*\d+[A-Za-z★*]?\s*-?\s*', '', markers)
+            styles = [(r'\bscroll\s+showcase\b', bool(exact and 'showcase' in (exact.get('frame_effects') or []))),
+                      (r'\bborderless\b', bool(exact and exact.get('border_color') == 'borderless')),
+                      (r'\bextended\s+art\b', bool(exact and 'extendedart' in (exact.get('frame_effects') or [])))]
+            for pattern, supported in styles:
+                if supported:
+                    rest = re.sub(pattern, '', rest, flags=re.I)
+            if not re.fullmatch(r'[\s-]*', rest):
+                return None
         return found[0]
     if len(ordinary) > 1:
         return None
@@ -190,6 +244,12 @@ def official_treatment_supported(exact, treatment):
             or finish not in (exact.get('finishes') or [])):
         return False
     if treatment == 'gleaminggold' and 'gleaminggold' not in (exact.get('promo_types') or []):
+        return False
+    if treatment == 'ripplefoil' and 'ripplefoil' not in (exact.get('promo_types') or []):
+        return False
+    if treatment == 'silverfoil' and 'silverfoil' not in (exact.get('promo_types') or []) and not dbl_silver_print(exact):
+        return False
+    if treatment == 'foil' and dbl_silver_print(exact):
         return False
     for raw in exact.get('promo_types') or []:
         promo = str(raw).lower()

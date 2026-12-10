@@ -24,11 +24,16 @@ from secret_lair_identity import (printed_name_aliases, embedded_print, incompat
 from token_print_identity import (token_print_name_aliases, is_exact_english_token,
                                   has_explicit_japanese_token_label)
 from print_treatments import (hareruya_treatment, ck_treatment,
-                              official_treatment_supported, scryfall_finish, ck_print_number_conflict)
+                              official_treatment_supported, scryfall_finish, ck_print_number_conflict,
+                              dbl_product_evidence)
 from hareruya_promo_identity import (hareruya_promo_descriptor, resolve_hareruya_promo,
                                      official_promo_type, ck_promo_evidence, promo_pair_evidence)
 from hareruya_rainbow_identity import (resolve_hareruya_rainbow, hareruya_rainbow_evidence,
                                        ck_rainbow_pair_matches)
+from hareruya_category_identity import (category_descriptor, resolve_hareruya_category,
+    category_pair_evidence, category_number, ck_category_key, category_name_row)
+from hareruya_surge_identity import (resolve_hareruya_surge, hareruya_surge_evidence,
+                                    ck_surge_pair_matches)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -154,13 +159,15 @@ def hareruya_identity(row, resolutions=None, at=None):
         return None, "identityMismatch"
     if hareruya_promo_descriptor(row):
         return resolve_hareruya_promo(row, resolutions, at)
+    if category_descriptor(row):
+        return resolve_hareruya_category(row, resolutions, at)
     finish = hareruya_treatment(title)
     if finish is None:
         return None, "variantUnverified" if '【アルターネイト版】' in markers else "specialFinish"
     if row.get('foil') is not None and row.get('foil') is not (finish != 'nonfoil'):
         return None, 'identityMismatch'
     raw_set = row.get("set", "")
-    match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF))?", raw_set)
+    match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF|MID|VOW))?", raw_set)
     if not match:
         return None, "setUnknown"
     if match[2] in ('SF', 'GF'):
@@ -170,6 +177,8 @@ def hareruya_identity(row, resolutions=None, at=None):
         if finish != expected:
             return None, 'identityMismatch'
     code = SET_ALIASES.get(match[1], match[1].lower())
+    if match[2] in ('MID', 'VOW') and (raw_set not in ('DBL-MID', 'DBL-VOW') or finish != 'silverfoil'):
+        return None, 'setUnknown'
     if re.findall(r'\[([^\]]+)\]', title) != [raw_set]:
         return None, "identityMismatch"
     if len(re.findall(r'\((?:[A-Z0-9]{2,5}-)?\d+[A-Za-z★*\-]*\)', markers)) > 1:
@@ -197,17 +206,28 @@ def hareruya_identity(row, resolutions=None, at=None):
         return None, "numberMissing"
     if not title_number or number(title_number[1]) != collector or f"[{raw_set}]" not in title:
         return None, "identityMismatch"
+    if raw_set in ('DBL-MID', 'DBL-VOW'):
+        if not collector.isdigit() or not (1 <= int(collector) <= 267 if raw_set == 'DBL-MID' else 268 <= int(collector) <= 534):
+            return None, 'identityMismatch'
     if code == 'sld' and finish == 'foil':
         repaired = resolve_hareruya_rainbow(row, resolutions, at)
+        if repaired is not None:
+            return repaired
+    if raw_set == '40K-SF' and finish == 'surgefoil':
+        repaired = resolve_hareruya_surge(row, resolutions, at)
         if repaired is not None:
             return repaired
     return (code, collector, finish), ""
 
 
 def ck_key(row, exact=None):
+    category = ck_category_key(row, exact)
+    if category:
+        return category
     promo = ck_promo_evidence(row, exact)
     finish = promo['finish'] if promo else ck_treatment(row, exact)
-    return (str(row.get("scryfallSet", "")).lower(), number(row.get("collectorNumber")), finish)
+    code = str(row.get('scryfallSet', '')).lower()
+    return (code, category_number(row.get('collectorNumber'), code), finish)
 
 
 def ck_identity_index(cards, identities=None):
@@ -342,9 +362,9 @@ def count_candidate_identities(parsed, index, identities):
             exact = identities.get(candidate.get('scryfallId'))
             anchored = (exact and exact.get('name') and exact.get('id') == candidate.get('scryfallId')
                         and exact.get('lang') == 'en'
-                        and (exact.get('set'), number(exact.get('collector_number'))) == identity[:2]
+                        and (exact.get('set'), category_number(exact.get('collector_number'), exact.get('set'))) == identity[:2]
                         and (official_treatment_supported(exact, identity[2]) or official_promo_type(exact, identity[2])))
-            if anchored and not names_match_print(row, exact):
+            if anchored and not names_match_print(category_name_row(row) if category_descriptor(row) else row, exact):
                 continue
         counts[identity] += 1
     return counts
@@ -356,8 +376,12 @@ def valid_print(row, card, identity, exact):
         return False
     if exact.get("lang") != "en" or exact.get("oversized"):
         return False
-    if (exact.get("set"), number(exact.get("collector_number"))) != identity[:2]:
+    if (exact.get("set"), category_number(exact.get("collector_number"), exact.get('set'))) != identity[:2]:
         return False
+    if category_descriptor(row):
+        group = exact.get('hareruyaCategoryCandidates') or {}
+        return bool(group.get('complete') is True and
+                    category_pair_evidence(row, card, exact, group.get('cards')))
     rainbow = exact.get('hareruyaRainbowSplitEvidence')
     if rainbow and not ck_rainbow_pair_matches(card, rainbow):
         return False
@@ -365,20 +389,39 @@ def valid_print(row, card, identity, exact):
         evidence = hareruya_rainbow_evidence(row, rainbow)
         if not evidence or evidence['scryfallId'] != card['scryfallId']:
             return False
+    surge = exact.get('hareruyaSurgeSplitEvidence')
+    if surge and not ck_surge_pair_matches(card, surge):
+        return False
+    if surge and number(row.get('collectorNumber')) != number(exact.get('collector_number')):
+        evidence = hareruya_surge_evidence(row, surge)
+        if not evidence or evidence['scryfallId'] != card['scryfallId']:
+            return False
     if hareruya_promo_descriptor(row):
         proof = promo_pair_evidence(row, card, exact)
         return bool(proof and proof['finish'] == identity[2])
+    if identity[2] in ('silverfoil', 'ripplefoil'):
+        group = exact.get('namedTreatmentUnique') or {}
+        if (group.get('complete') is not True or group.get('treatment') != identity[2]
+                or group.get('matchingIds') != [exact['id']]):
+            return False
     if not official_treatment_supported(exact, identity[2]) or ck_treatment(card, exact) != identity[2]:
         return False
     return names_match_print(row, exact)
 
 
 def treatment_evidence(row, card, identity, exact):
-    return {'treatment': identity[2], 'hareruyaTitle': row['variation'],
+    evidence = {'treatment': identity[2], 'hareruyaTitle': row['variation'],
             'ckSku': card['sku'], 'ckVariation': card.get('variation', ''),
             'scryfallId': exact['id'], 'officialFinish': scryfall_finish(identity[2]),
             'evidenceBasis': 'explicitBothSourcesAndOfficialPhysicalPrint',
             'officialPromoTypes': exact.get('promo_types') or []}
+    if identity[2] in ('ripplefoil', 'silverfoil'):
+        evidence['officialIdentityGroup'] = exact.get('namedTreatmentUnique')
+        evidence['ckSourceFields'] = {k: card.get(k) for k in
+            ('sku', 'scryfallId', 'scryfallSet', 'collectorNumber', 'name', 'ckName', 'edition', 'foil', 'variation')}
+        if identity[2] == 'silverfoil' and exact.get('set') == 'dbl':
+            evidence['officialProductEvidence'] = dbl_product_evidence(exact)
+    return evidence
 
 
 def observation_summary(row, history, at, cost):
@@ -486,7 +529,16 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1]['nameRepairEvidence'] = row['nameRepairEvidence']
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            category = category_pair_evidence(row, card, exact,
+                (exact.get('hareruyaCategoryCandidates') or {}).get('cards'))
+            if category:
+                rows[-1]['categoryEvidence'] = category
+                rows[-1]['identityMethod'] = 'explicitSourceCategoryPhysicalPrint'
             rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+            surge = hareruya_surge_evidence(row, exact.get('hareruyaSurgeSplitEvidence'))
+            if surge:
+                rows[-1]['hareruyaIdentityRepairEvidence'] = surge
+                rows[-1]['identityMethod'] = 'explicit40KSurgeFoilStarSplit'
             if rainbow:
                 rows[-1]['hareruyaIdentityRepairEvidence'] = rainbow
                 rows[-1]['identityMethod'] = 'explicitSLDRainbowFoilStarSplit'
@@ -557,12 +609,19 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
         rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+        surge = hareruya_surge_evidence(row, exact.get('hareruyaSurgeSplitEvidence'))
+        if surge:
+            items[-1]['hareruyaIdentityRepairEvidence'] = surge
         if rainbow:
             items[-1]['hareruyaIdentityRepairEvidence'] = rainbow
         promo = promo_pair_evidence(row, card, exact)
         if promo:
             items[-1]['promoEvidence'] = promo
             items[-1]['promoType'] = promo['promoType']
+        category = category_pair_evidence(row, card, exact,
+            (exact.get('hareruyaCategoryCandidates') or {}).get('cards'))
+        if category:
+            items[-1]['categoryEvidence'] = category
         if card.get('ckIdentityRepairEvidence'):
             items[-1]['ckIdentityRepairEvidence'] = card['ckIdentityRepairEvidence']
             items[-1]['ckSourceIdentity'] = {'scryfallId': card['sourceScryfallId'],

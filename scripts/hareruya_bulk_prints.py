@@ -13,9 +13,11 @@ from hareruya_capture import timestamp
 from hareruya_titles import repair_stored_title_names, title_names
 from secret_lair_identity import embedded_print, with_secret_lair_aliases
 from print_treatments import hareruya_treatment, ck_treatment, ck_print_number_conflict
+from print_treatments import official_treatment_supported
 
 FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "illustration_id", "frame", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
 FIELDS += ('border_color', 'frame_effects', 'full_art', 'textless')
+FIELDS += ('digital', 'categoryOriginalSetName')
 
 
 def build_ck_foil_split_proofs(cards, source='', source_at=''):
@@ -26,13 +28,17 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
     """
     from build_hareruya_opportunities import name_key
     from hareruya_rainbow_identity import build_rainbow_split_proofs, PRINT_FIELDS
+    from hareruya_surge_identity import build_surge_split_proofs
     originals, foils = defaultdict(dict), defaultdict(dict)
     rainbow_records = []
+    surge_records = []
     fields = ('id', 'name', 'oracle_id', 'illustration_id', 'frame', 'lang', 'set',
               'collector_number', 'finishes', 'promo_types', 'oversized')
     for card in cards:
         if card.get('set') == 'sld':
             rainbow_records.append({k: card.get(k) for k in PRINT_FIELDS})
+        if card.get('set') == '40k':
+            surge_records.append({k: card.get(k) for k in (*PRINT_FIELDS, 'digital')})
         if (card.get('lang') != 'en' or card.get('oversized') or card.get('promo_types')
                 or not all(card.get(k) for k in ('id', 'name', 'oracle_id', 'illustration_id', 'frame', 'set'))):
             continue
@@ -62,6 +68,7 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
             'source': source, 'sourceUpdatedAt': source_at,
             'relation': 'sameSetNameOracleArtworkFrameAndUniqueFoilOnlyStarCollector'}
     result.update(build_rainbow_split_proofs(rainbow_records, source, source_at))
+    result.update(build_surge_split_proofs(surge_records, source, source_at))
     return result
 
 
@@ -69,6 +76,7 @@ def repair_ck_foil_split(card, proofs):
     """Use a proven finish split without altering a CK quote or source ID."""
     from build_hareruya_opportunities import name_key, number, NON_ENGLISH
     from hareruya_rainbow_identity import METHOD as RAINBOW_METHOD, ck_rainbow_source_matches
+    from hareruya_surge_identity import METHOD as SURGE_METHOD, ck_surge_source_matches
     proof = proofs.get(card.get('scryfallId'))
     if not proof or card.get('foil') is not True:
         return card
@@ -77,6 +85,13 @@ def repair_ck_foil_split(card, proofs):
     rebuilt = build_ck_foil_split_proofs(iter([original, target]), proof.get('source', ''), proof.get('sourceUpdatedAt', ''))
     if rebuilt.get(original.get('id')) != proof:
         return card
+    if proof.get('method') == SURGE_METHOD:
+        if not ck_surge_source_matches(card, proof):
+            return card
+        return {**card, 'sourceScryfallId': original['id'],
+                'sourceCollectorNumber': card['collectorNumber'], 'sourceScryfallSet': card['scryfallSet'],
+                'scryfallId': target['id'], 'collectorNumber': target['collector_number'], 'scryfallSet': target['set'],
+                'ckIdentityRepairEvidence': proof}
     rainbow = proof.get('method') == RAINBOW_METHOD
     if rainbow and not ck_rainbow_source_matches(card, proof):
         return card
@@ -158,22 +173,35 @@ def build_proofs(cards, hareruya, at, source, source_at):
     from hareruya_promo_identity import hareruya_promo_descriptor, promo_resolution_key
     from hareruya_rainbow_identity import (METHOD as RAINBOW_METHOD,
         hareruya_rainbow_evidence, rainbow_resolution_key)
+    from hareruya_category_identity import (category_descriptor, category_resolution_key,
+                                            build_category_set_names, with_category_set_name)
+    from hareruya_surge_identity import (METHOD as SURGE_METHOD, hareruya_surge_evidence,
+                                        surge_resolution_key)
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
+    category_targets = []
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
+        category = category_descriptor(row)
+        if category:
+            wanted.add((category['nameKey'], category['set']))
+            category_targets.append((row, category))
+            continue
         promo = hareruya_promo_descriptor(row)
         if promo:
             wanted.add((name_key(row.get('name')), promo['set']))
             promo_targets.append((row, promo['set']))
             continue
-        match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF))?", row.get("set", ""))
+        match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF|MID|VOW))?", row.get("set", ""))
         if row.get("language") != "EN" or not match:
             continue
         if match[2] in ('SF', 'GF'):
             expected = {'40K-SF': 'surgefoil', 'UNF-GF': 'galaxyfoil'}.get(row['set'])
             if expected is None or hareruya_treatment(row.get('variation')) != expected:
                 continue
+        if match[2] in ('MID', 'VOW') and (row['set'] not in ('DBL-MID', 'DBL-VOW')
+                or hareruya_treatment(row.get('variation')) != 'silverfoil'):
+            continue
         code = SET_ALIASES.get(match[1], match[1].lower())
         try:
             embedded = embedded_print(row)
@@ -197,27 +225,49 @@ def build_proofs(cards, hareruya, at, source, source_at):
             if finish:
                 targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
+    need_surge_catalog = any(code == '40k' for _, code in wanted)
+    official_set_names = set()
+    named_treatment_groups = defaultdict(set)
     for card in with_secret_lair_aliases(cards, alias_targets):
+        if card.get('set') and card.get('set_name'):
+            official_set_names.add((card['set'], card['set_name']))
+        for treatment in ('silverfoil', 'ripplefoil'):
+            if official_treatment_supported(card, treatment):
+                named_treatment_groups[(card['set'], number(card.get('collector_number')), treatment)].add(card['id'])
         if not isinstance(card.get("finishes"), list) or not card.get("lang") or not card.get("set") or not card.get("collector_number"):
             raise ValueError("incomplete bulk print record; uniqueness cannot be established")
         if card.get("lang") != "en":
             continue
         keys = {(key, card.get("set")) for key in card_name_keys(card)} & wanted
-        if not keys:
+        if not keys and not (need_surge_catalog and card.get('set') == '40k'):
             continue
         exact = {k:card.get(k) for k in FIELDS}
         exact["promo_types"] = card.get("promo_types") or []
         identities[card["id"]] = exact
         for key in keys:
             groups[key][card["id"]] = exact
+    set_names = build_category_set_names({'set': code, 'set_name': name} for code, name in official_set_names)
+    for exact in identities.values():
+        updated = with_category_set_name(exact, set_names)
+        exact.clear()
+        exact.update(updated)
+        for treatment in ('silverfoil', 'ripplefoil'):
+            if official_treatment_supported(exact, treatment):
+                exact['namedTreatmentUnique'] = {'complete': True, 'treatment': treatment,
+                    'method': 'completeOfficialNumberTreatmentGroup',
+                    'matchingIds': sorted(named_treatment_groups[(exact['set'], number(exact['collector_number']), treatment)])}
     resolutions = {}
     split_proofs = build_ck_foil_split_proofs(iter(identities.values()), source, source_at)
     rainbow_by_number = defaultdict(list)
+    surge_by_number = defaultdict(list)
     for source_id, proof in split_proofs.items():
         identities[source_id]['ckFoilSplitEvidence'] = proof
         if proof['method'] == RAINBOW_METHOD:
             rainbow_by_number[number(proof['sourceIdentity']['collector_number'])].append(proof)
             identities[proof['targetIdentity']['id']]['hareruyaRainbowSplitEvidence'] = proof
+        elif proof['method'] == SURGE_METHOD:
+            surge_by_number[number(proof['sourceIdentity']['collector_number'])].append(proof)
+            identities[proof['targetIdentity']['id']]['hareruyaSurgeSplitEvidence'] = proof
     for row, code, finish in targets:
         key = resolution_key(row, code, finish)
         resolutions[key] = {"source":source, "sourceUpdatedAt":source_at, "acquiredAt":at,
@@ -230,9 +280,38 @@ def build_proofs(cards, hareruya, at, source, source_at):
                 'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
                 'checkedAt': source_at, 'complete': True, 'method': 'completeSLDRainbowSplitGroup',
                 'cards': list(groups[(name_key(row.get('name')), code)].values())}
+        if code == '40k' and finish == 'surgefoil' and any(
+                hareruya_surge_evidence(row, proof)
+                for proof in surge_by_number.get(number(row.get('collectorNumber')), [])):
+            # The complete 40K catalog, not a same-name projection, also
+            # excludes rivals with the same collector but another name.
+            resolutions[surge_resolution_key(row)] = {
+                'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+                'checkedAt': source_at, 'complete': True, 'method': 'complete40KSurgeSplitGroup',
+                'cards': [c for c in identities.values() if c['set'] == '40k'
+                          and number(c['collector_number']) in
+                          (number(row['collectorNumber']), number(row['collectorNumber']) + '*')]}
     for row, code in promo_targets:
+        group = list(groups[(name_key(row.get('name')), code)].values())
         resolutions[promo_resolution_key(row)] = {
             'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
             'checkedAt': source_at, 'complete': True, 'method': 'officialDefaultCardsPromoPrints',
-            'cards': list(groups[(name_key(row.get('name')), code)].values())}
+            'cards': group}
+        # A numberless PRE title cannot use one saved card as its own proof.
+        # Keep the complete official name/event group, without recursive fields.
+        if not hareruya_promo_descriptor(row)['collectorNumber']:
+            projection = [{k: c.get(k) for k in FIELDS} for c in group]
+            for exact in group:
+                exact['hareruyaPromoCandidates'] = {'complete': True, 'cards': projection}
+    for row, desc in category_targets:
+        group = list(groups[(desc['nameKey'], desc['set'])].values())
+        resolutions[category_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+            'checkedAt': source_at, 'complete': True, 'method': 'completeOfficialCategoryNameGroup',
+            'cards': group}
+        projection = [{k: c.get(k) for k in FIELDS} for c in group]
+        for exact in group:
+            existing = {c['id']: c for c in exact.get('hareruyaCategoryCandidates', {}).get('cards', [])}
+            existing.update({c['id']: c for c in projection})
+            exact['hareruyaCategoryCandidates'] = {'complete': True, 'cards': list(existing.values())}
     return resolutions, identities

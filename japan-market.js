@@ -8,7 +8,7 @@
   const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '时间未提供';
   const names = {ck: 'Card Kingdom', hareruya: '晴屋', cardrush: 'Card Rush', bigmagic: 'BIGMAGIC 秋叶原', bigweb_online: 'BIGWEB 线上', toretoku: 'トレトク', dorasuta: '龙星 Dragon Star'};
   const languages = {EN: '英文', JP: '日文', JA: '日文', ZH: '中文', 'ZH-CN': '简体中文', 'ZH-TW': '繁体中文', CN: '简体中文', TW: '繁体中文', IT: '意大利文', FR: '法文', DE: '德文', ES: '西班牙文', PT: '葡萄牙文', RU: '俄文', KO: '韩文', PHY: '非瑞克西亚文', other: '其他语言', unknown: '语言待确认'};
-  const finishes = {nonfoil: '非闪', foil: '普通闪卡', etched: '蚀刻闪', halofoil: 'Halo 光环闪', surgefoil: 'Surge 浪涌闪', galaxyfoil: 'Galaxy 银河闪', confettifoil: 'Confetti 碎纸闪', raisedfoil: 'Raised 浮雕闪', texturedfoil: 'Textured 纹理闪', neonink: 'Neon 霓虹墨', gilded: 'Gilded 镀金闪', stepandcompleat: 'Step-and-Compleat 闪', poolpartyfoil: 'Pool Party 闪', gleaminggold: 'Gleaming Gold 金闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
+  const finishes = {nonfoil: '非闪', foil: '普通闪卡', etched: '蚀刻闪', halofoil: 'Halo 光环闪', surgefoil: 'Surge 浪涌闪', galaxyfoil: 'Galaxy 银河闪', confettifoil: 'Confetti 碎纸闪', raisedfoil: 'Raised 浮雕闪', texturedfoil: 'Textured 纹理闪', neonink: 'Neon 霓虹墨', gilded: 'Gilded 镀金闪', stepandcompleat: 'Step-and-Compleat 闪', poolpartyfoil: 'Pool Party 闪', gleaminggold: 'Gleaming Gold 金闪', ripplefoil: 'Ripple 波纹闪', silverfoil: 'Silver Screen 银幕闪', special: '特殊工艺', unknown: '闪别待核对', not_applicable: '不适用'};
   const conditions = {NM: 'NM / 美品', NM_RANGE: 'NM～NM- / 需验品', PLD: 'PLD / 有磨损', DAMAGED: '重损', SIGNED: '签名', mixed: '多种品相', unknown: '品相待确认'};
   const units = {card: '张', box: '盒', pack: '包', set: '套', product: '件', unknown: '件'};
   const DISPLAY_KEY = 'mtg-japan-display-v1';
@@ -174,6 +174,11 @@
       if (c) {
         const languages = (c.activeLanguages || c.languages || ['EN']).map(lang => ({EN: '英文', JP: '日文'}[lang] || lang)).join('、');
         $('sourceDetails').innerHTML += `<p class="source-detail">晴屋系列目录：${fmt(c.series)} 个系列、${fmt(c.partitions)} 个分区；${fmt(c.completedWithin24Hours)} 个分区在近 24 小时走到末页，${fmt(c.neverCompletedPartitions)} 个尚未完成首次遍历。当前轮转范围为${esc(languages)}回收目录，各语言分别保存进度；累计记录与历史完成次数不能视为当前全店完整覆盖。</p>`;
+        const checked = c.verifiedCoverage;
+        if (checked) {
+          const parts = Object.entries(checked.byLanguage || {}).map(([lang, value]) => `${{EN: '英文', JP: '日文'}[lang] || lang} ${fmt(value.verifiedPartitions)} / ${fmt(value.partitions)}`).join('；');
+          $('sourceDetails').innerHTML += `<p class="source-detail">本轮逐页核验：${fmt(checked.verifiedPartitions)} / ${fmt(checked.partitions)} 个分区通过完整性检查${parts ? `（${esc(parts)}）` : ''}；${fmt(checked.unresolvedPartitions)} 个仍待补齐或复核。通过检查需页码连续、报价无遗漏、商品去重后的数量与原站一致；各分区采集时间不同，不代表同一时刻的全店库存。</p>`;
+        }
       }
     }
     if (!opportunities) {

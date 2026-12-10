@@ -32,7 +32,7 @@ class TreatmentTests(unittest.TestCase):
                    'galaxyfoil': 'Galaxy Foil', 'confettifoil': 'Confetti Foil', 'raisedfoil': 'Raised Foil',
                    'texturedfoil': 'Textured Foil', 'neonink': 'Neon Ink Foil', 'gilded': 'Gilded Foil',
                    'stepandcompleat': 'Step-and-compleat Foil', 'poolpartyfoil': 'Pool Party Foil',
-                   'gleaminggold': 'Gleaming Gold Foil'}
+                   'gleaminggold': 'Gleaming Gold Foil', 'ripplefoil': 'Ripple Foil', 'silverfoil': 'Silver Foil'}
         self.assertEqual(set(markers) | {'foil', 'nonfoil'}, set(SUPPORTED_TREATMENTS))
         for treatment, marker in markers.items():
             self.assertEqual(ck_treatment({'foil': True, 'variation': '1 - ' + marker}), treatment)
