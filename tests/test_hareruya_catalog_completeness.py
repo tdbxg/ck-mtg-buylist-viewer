@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import io
 import sys
 import unittest
@@ -146,14 +147,18 @@ class CatalogCompletenessTests(unittest.TestCase):
 
     def test_success_then_404_is_unresolved_without_destroying_last_proven_pass(self):
         _, saved, _ = self.run_pages(state(), [html([1],1)])
+        old_proof=copy.deepcopy(saved['partitions'][0]['lastVerifiedPass'])
         error=HTTPError('url',404,'Not Found',{},io.BytesIO(b'<title>Missing</title><p class="count_number">0</p>'))
         _, saved, _ = self.run_pages(saved,[error])
         part=saved['partitions'][0]
         self.assertEqual(part['completedPasses'],1)
         self.assertTrue(part['lastVerifiedPass']['verified'])
+        self.assertEqual(part['lastVerifiedPass'],old_proof)
         self.assertEqual(self.verified(saved),0)
+        self.assertEqual(part['lastPageAttempt']['status'],'unresolved')
         self.assertEqual(part['lastPageAttempt']['countNodes'],['0'])
-        self.assertNotIn('bodySha256',part['lastPageAttempt'])
+        self.assertEqual(part['lastPageAttempt']['bodySha256'],hashlib.sha256(b'<title>Missing</title><p class="count_number">0</p>').hexdigest())
+        self.assertEqual(part['lastPageAttempt']['bodyHashEncoding'],'wire-bytes')
 
     def test_explicit_aggregate_is_accounted_separately_from_single_cards(self):
         page=html([1],2)+'<li class="itemList"><a class="itemName" href="/ja/purchase/detail/2?lang=EN">まとめて買取</a><p class="itemDetail__price">¥ 10</p></li>'

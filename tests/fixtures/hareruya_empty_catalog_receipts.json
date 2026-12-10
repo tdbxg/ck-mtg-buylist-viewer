@@ -1,0 +1,31 @@
+{
+  "scope": "Exact public HTTP404 response bodies; no filtering or rewriting",
+  "responses": [
+    {
+      "requestedUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=248&language%5B%5D=1&purchaseFlg=1&sort=price&order=DESC&page=1",
+      "finalUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=248&language%5B%5D=1&purchaseFlg=1&sort=price&order=DESC&page=1",
+      "httpStatus": 404,
+      "fetchedAt": "2026-12-10T07:57:26.959848+00:00",
+      "bodyBytes": 476917,
+      "bodySha256": "715c00b5f4ecbc6e8a2cb0bdcb2201065c3fb349e1ca5452d7dcf4cdfec8279a",
+      "title": "ザ・リスト/JPの買取価格 | 日本最大級 MTG通販サイト「晴れる屋」",
+      "countNodes": [
+        "0"
+      ],
+      "fixture": "hareruya_empty_248_jp.html.gz"
+    },
+    {
+      "requestedUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=253&language%5B%5D=1&purchaseFlg=1&sort=price&order=DESC&page=1",
+      "finalUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=253&language%5B%5D=1&purchaseFlg=1&sort=price&order=DESC&page=1",
+      "httpStatus": 404,
+      "fetchedAt": "2026-12-10T07:57:57.046808+00:00",
+      "bodyBytes": 476953,
+      "bodySha256": "f7d83ba10135043a14065ef3e47f91689f5771b7b46d34fb904f31cc2dc64fc2",
+      "title": "Commander Collection: Green/JPの買取価格 | 日本最大級 MTG通販サイト「晴れる屋」",
+      "countNodes": [
+        "0"
+      ],
+      "fixture": "hareruya_empty_253_jp.html.gz"
+    }
+  ]
+}
