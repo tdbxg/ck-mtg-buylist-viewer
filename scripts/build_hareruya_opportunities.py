@@ -31,7 +31,7 @@ from hareruya_promo_identity import (hareruya_promo_descriptor, resolve_hareruya
 from hareruya_rainbow_identity import (resolve_hareruya_rainbow, hareruya_rainbow_evidence,
                                        ck_rainbow_pair_matches)
 from hareruya_category_identity import (category_descriptor, resolve_hareruya_category,
-    category_pair_evidence, category_number, ck_category_key, category_name_row)
+    category_pair_evidence, category_number as original_category_number, ck_category_key, category_name_row)
 from hareruya_surge_identity import (resolve_hareruya_surge, hareruya_surge_evidence,
                                     ck_surge_pair_matches)
 from hareruya_sld_star_identity import (resolve_hareruya_sld_star, hareruya_sld_star_evidence,
@@ -40,6 +40,9 @@ from hareruya_catalog_category_identity import (catalog_category_required, resol
                                                 catalog_category_pair_evidence)
 from hareruya_30a_identity import (thirtieth_descriptor, thirtieth_name_row, resolve_thirtieth,
     thirtieth_official_required, thirtieth_pair_evidence, ck_thirtieth_matches)
+from hareruya_named_product_identity import (TARGET_SETS as NAMED_PRODUCT_SETS, named_source_scope,
+    named_descriptor, named_number, named_pair_evidence, resolve_named_product, ck_named_finish,
+    proven_other_list_product)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -134,12 +137,19 @@ def without_names(title):
     return re.sub(r"《[^》]*》", "", title)
 
 
+def category_number(value, set_code=''):
+    # MED's GR/RA/WS subrelease prefix is part of its printing identity.
+    return named_number(value, set_code) if str(set_code).lower() == 'med' else original_category_number(value, set_code)
+
+
 def resolution_key(row, code, finish):
     return f"{normalized(row.get('name'))}|{code}|{finish}"
 
 
 def hareruya_identity(row, resolutions=None, at=None):
     row = repair_stored_title_names(row)
+    if named_source_scope(row):
+        return resolve_named_product(row, resolutions, at)
     if thirtieth_descriptor(row):
         return resolve_thirtieth(row, resolutions, at)
     if catalog_category_required(row):
@@ -235,6 +245,8 @@ def hareruya_identity(row, resolutions=None, at=None):
 
 
 def ck_key(row, exact=None):
+    if (exact or {}).get('set') in NAMED_PRODUCT_SETS:
+        return (exact['set'], named_number(row.get('collectorNumber'), exact['set']), ck_named_finish(row, exact))
     if thirtieth_official_required(exact):
         return (exact['set'], number(row.get('collectorNumber')), 'nonfoil' if ck_thirtieth_matches(row, exact) else None)
     star = (exact or {}).get('hareruyaSLDStarSplitEvidence')
@@ -258,6 +270,9 @@ def ck_identity_index(cards, identities=None):
     for card in cards:
         card = repair_ck_foil_split(card, splits)
         exact = (identities or {}).get(card.get('scryfallId'))
+        other = (exact or {}).get('namedOtherProductCandidates') or {}
+        if other.get('complete') is True and proven_other_list_product(card, exact, other.get('cards')):
+            continue
         if ck_print_number_conflict(card, exact):
             continue
         identity = ck_key(card, exact)
@@ -398,6 +413,9 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), category_number(exact.get("collector_number"), exact.get('set'))) != identity[:2]:
         return False
+    if named_source_scope(row) or exact.get('set') in NAMED_PRODUCT_SETS:
+        group = exact.get('hareruyaNamedProductCandidates') or {}
+        return bool(group.get('complete') is True and named_pair_evidence(row, card, exact, group.get('cards')))
     if thirtieth_official_required(exact) or thirtieth_descriptor(row):
         group = exact.get('hareruya30ACandidates') or {}
         return bool(group.get('complete') is True and thirtieth_pair_evidence(row, card, exact, group.get('cards')))
@@ -608,6 +626,10 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1].update(currentComparison=False, reverseCurrent=False, reverseEligible=False)
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            named = named_pair_evidence(row, card, exact, (exact.get('hareruyaNamedProductCandidates') or {}).get('cards'))
+            if named:
+                rows[-1]['namedProductEvidence'] = named
+                rows[-1]['identityMethod'] = 'explicitNamedProductCompletePhysicalGroup'
             anniversary = thirtieth_pair_evidence(row, card, exact, (exact.get('hareruya30ACandidates') or {}).get('cards'))
             if anniversary:
                 rows[-1]['anniversaryEvidence'] = anniversary
@@ -700,6 +722,9 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
         rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+        named = named_pair_evidence(row, card, exact, (exact.get('hareruyaNamedProductCandidates') or {}).get('cards'))
+        if named:
+            items[-1]['namedProductEvidence'] = named
         anniversary = thirtieth_pair_evidence(row, card, exact, (exact.get('hareruya30ACandidates') or {}).get('cards'))
         if anniversary:
             items[-1]['anniversaryEvidence'] = anniversary

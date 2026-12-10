@@ -187,13 +187,22 @@ def build_proofs(cards, hareruya, at, source, source_at):
     from hareruya_catalog_category_identity import (catalog_category_descriptor, catalog_category_required,
                                                     catalog_category_resolution_key)
     from hareruya_30a_identity import thirtieth_descriptor, thirtieth_resolution_key
+    from hareruya_named_product_identity import (named_descriptor, named_resolution_key, named_source_scope,
+                                                TARGET_SETS as NAMED_PRODUCT_SETS)
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     category_targets = []
     directory_targets = []
     thirtieth_targets = []
+    named_targets = []
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
+        if named_source_scope(row):
+            desc = named_descriptor(row)
+            if desc:
+                wanted.add((desc['nameKey'], desc['set']))
+                named_targets.append((row, desc))
+            continue
         anniversary = thirtieth_descriptor(row)
         if anniversary:
             wanted.add((anniversary['nameKey'], anniversary['set']))
@@ -248,6 +257,7 @@ def build_proofs(cards, hareruya, at, source, source_at):
             if finish:
                 targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
+    named_list_groups = defaultdict(dict)
     need_surge_catalog = any(code == '40k' for _, code in wanted)
     need_sld_catalog = any(code == 'sld' for _, code in wanted)
     official_set_names = set()
@@ -262,6 +272,8 @@ def build_proofs(cards, hareruya, at, source, source_at):
             raise ValueError("incomplete bulk print record; uniqueness cannot be established")
         if card.get("lang") != "en":
             continue
+        if card.get('set') == 'plst' and str(card.get('collector_number', '')).split('-', 1)[0].lower() in NAMED_PRODUCT_SETS:
+            named_list_groups[card['collector_number']][card['id']] = {k: card.get(k) for k in FIELDS}
         keys = {(key, card.get("set")) for key in card_name_keys(card)} & wanted
         if not keys and not (need_surge_catalog and card.get('set') == '40k') and not (need_sld_catalog and card.get('set') == 'sld'):
             continue
@@ -367,4 +379,14 @@ def build_proofs(cards, hareruya, at, source, source_at):
         projection = [{k: c.get(k) for k in FIELDS} for c in group]
         for exact in group:
             exact['hareruya30ACandidates'] = {'complete': True, 'cards': projection}
+    for row, desc in named_targets:
+        group = list(groups[(desc['nameKey'], desc['set'])].values())
+        resolutions[named_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+            'checkedAt': source_at, 'complete': True, 'method': 'completeOfficialNamedProductGroup', 'cards': group}
+        projection = [{k: c.get(k) for k in FIELDS} for c in group]
+        for exact in group:
+            exact['hareruyaNamedProductCandidates'] = {'complete': True, 'cards': projection}
+            collector = exact['set'].upper() + '-' + exact['collector_number']
+            exact['namedOtherProductCandidates'] = {'complete': True, 'cards': list(named_list_groups[collector].values())}
     return resolutions, identities
