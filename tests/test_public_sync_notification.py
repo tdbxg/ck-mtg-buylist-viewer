@@ -74,6 +74,28 @@ assert.match(describe({status:'SYNCED',japanDataset:{refresh:{state:'failed'}}})
         self.assertEqual(result['commit'], 'b'*40)
         self.assertEqual(opened.call_count, 5)
 
+    def test_completed_batches_refresh_even_when_newer_quotes_are_still_queued(self):
+        program = """
+const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
+const events = [], versions = ['old-complete', 'new-complete', 'new-complete'];
+const banner = {hidden:true,setAttribute(){},classList:{toggle(){}}};
+const document = {hidden:false,createElement:()=>banner,getElementById:()=>({className:'status',after(){}}),
+  addEventListener(){},dispatchEvent(event){events.push(event.detail);}};
+const context = {document, AbortSignal, setInterval(){}, CustomEvent:class{constructor(type,options){this.detail=options.detail;}},
+  fetch:async()=>({ok:true,status:200,json:async()=>({status:'SYNCED',japanDataset:{generatedAt:versions.shift(),refresh:{state:'pending'}}})})};
+context.window = context;
+vm.runInNewContext(fs.readFileSync('cloud-sync-status.js','utf8'),context);
+(async()=>{
+  await new Promise(setImmediate);
+  await context.MtgCloudSync.check();
+  await context.MtgCloudSync.check();
+  assert.deepEqual(events.map(e=>e.generatedAt),['old-complete','new-complete']);
+  assert.equal(banner.hidden,false);
+  assert.match(banner.textContent,/后台重算/);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+        subprocess.run(['node','-e',program],cwd=ROOT,check=True,capture_output=True)
+
 
 if __name__ == '__main__':
     unittest.main()

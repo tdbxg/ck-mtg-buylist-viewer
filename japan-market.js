@@ -332,7 +332,7 @@
   let lastCloudReload = '';
   function refreshAfterCloudBuild(event) {
     const ready = event.detail;
-    if (!payload || ready?.state !== 'ready' || !ready.generatedAt || $('refresh').disabled
+    if (!payload || !ready?.generatedAt || $('refresh').disabled
         || ready.generatedAt === payload.meta?.generatedAt || ready.generatedAt === lastCloudReload) return;
     lastCloudReload = ready.generatedAt;
     void load();

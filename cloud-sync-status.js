@@ -27,7 +27,7 @@
       if (!value) return;
       state.latest = value; banner.hidden = !value.message; banner.textContent = value.message;
       banner.classList.toggle('error', value.state === 'failed');
-      if (value.state === 'ready' && value.generatedAt && value.generatedAt !== lastReady) {
+      if (value.generatedAt && value.generatedAt !== lastReady) {
         lastReady = value.generatedAt;
         document.dispatchEvent(new CustomEvent('cloud-sync-ready', {detail: value}));
       }
