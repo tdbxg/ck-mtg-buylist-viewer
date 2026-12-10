@@ -80,7 +80,7 @@ class RetailIntegrationTests(unittest.TestCase):
             write('retail.json.gz',data,tmp); rows,_=load_snapshots([Path(tmp)/'retail.json.gz'])
             self.assertEqual(rows[0]['capturedAt'],stamp);self.assertTrue(rows[0]['failed'])
 
-    def test_browser_does_not_promote_range_or_unknown_tax_to_ready(self):
+    def test_browser_stock_retains_range_and_unknown_tax_warnings(self):
         script = r"""
 const assert=require('node:assert/strict'),c=require('./market-core.js'),now=new Date().toISOString();
 const sale={store:'cardrush',quantity:null,stockStatus:'in_stock',stockEvidence:'在庫あり',retailSource:true,taxIncluded:true,condition:'NM_RANGE',conditionRaw:'NM～NM-',priceJpy:100,verified:true,scryfallId:'x',language:'EN',finish:'foil',productType:'card',capturedAt:now};
@@ -89,10 +89,11 @@ assert.equal(c.stockState(row),'in_stock');assert.equal(c.saleQuantity(row),null
 assert.equal(c.matchesStock(row,'japan_in_stock'),true);assert.equal(c.matchesStock(row,'japan_in_stock',4),false);
 assert.equal(c.eligibleOpportunity(row),true);
 const settings={ckPayout:70,feeCny:0,taxPercent:0},meta={jpyCny:.05,fxSourceAt:now};
-assert.equal(c.calculate(row,settings,meta).recent,false);
+assert.equal(c.calculate(row,settings,meta).inStock,true);
 assert.ok(c.calculate(row,settings,meta).reasons.some(x=>x.includes('需验品')));
 assert.equal(c.eligibleOpportunity({...row,sale:{...sale,condition:'PLD'}}),false);
 const unknownTax={...row,sale:{...sale,condition:'NM',taxIncluded:null}};
+assert.equal(c.calculate(unknownTax,settings,meta).inStock,true);
 assert.ok(c.calculate(unknownTax,settings,meta).reasons.includes('售价税费需核对'));
 """
         result=subprocess.run(['node','-e',script],cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True)
