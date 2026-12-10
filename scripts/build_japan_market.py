@@ -20,7 +20,7 @@ from urllib.parse import quote_plus
 
 from build_hareruya_opportunities import SPECIAL, NON_ENGLISH
 from collect_japan_shops import ALIASES, index_prints, resolve
-from hareruya_bulk_prints import read_cards
+from hareruya_bulk_prints import read_cards, build_ck_foil_split_proofs, repair_ck_foil_split
 from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key, hareruya_identity
@@ -50,7 +50,8 @@ def read(name, root=None, default=None):
 # The quote join consumes only these fields. Preserve field presence (including
 # explicit None) and input order; never discard a card row/duplicate identity.
 CK_FIELDS = ('scryfallId', 'name', 'cn', 'foil', 'variation', 'edition', 'sku',
-             'scryfallSet', 'collectorNumber', 'conditions', 'cashUsd', 'qtyBuying', 'ckUrl')
+             'scryfallSet', 'collectorNumber', 'conditions', 'cashUsd', 'qtyBuying', 'ckUrl',
+             'sourceScryfallId', 'sourceCollectorNumber', 'sourceScryfallSet', 'ckIdentityRepairEvidence')
 
 
 def read_ck_snapshot(path, default=None):
@@ -607,6 +608,7 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'treatmentEvidence', 'variant', 'comment', 'quantityMeaning')},
             **{k: source[k] for k in ('sourceFile', 'sourcePage', 'sourceRow', 'sourceCol', 'sourceDocumentDate', 'sourceUpdatedAtRaw', 'perCustomerLimit') if source.get(k) is not None},
             **{k: source[k] for k in ('retailSource', 'stockStatus', 'stockEvidence', 'taxIncluded', 'priceEvidence') if k in source},
+            **{k: source[k] for k in ('sourceCollectorNumber', 'sourceScryfallSet', 'ckIdentityRepairEvidence') if k in source},
             'sourceImage': source.get('sourceImage') or source.get('image'),
             'sourceName': source.get('sourceName') or source.get('name'),
             'sourceCn': source.get('sourceCn', source.get('cn')),
@@ -718,6 +720,11 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     profile('before_ck_stream')
     ck = read_ck_snapshot(input_dir / 'data.json.gz')
     coverage_diagnostics.update(ckFullRows=len(ck['cards']), ckMissingIdentity=sum(not r.get('scryfallId') or r.get('foil') is None for r in ck['cards']))
+    # Old CK foil SKUs can retain the nonfoil SID after the reference catalog
+    # splits a star-number foil into its own physical printing. Use the same
+    # complete-catalog proof as the Hareruya join; never strip stars globally.
+    foil_split_proofs = build_ck_foil_split_proofs(read_cards(path)) if path.exists() else {}
+    ck['cards'] = [repair_ck_foil_split(row, foil_split_proofs) for row in ck['cards']]
     profile('after_ck_stream', cards=len(ck['cards']))
     needed = {r.get('scryfallId') for r in chain(records, retail_records) if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
     references = identity_references(ck['cards'], path, needed, chain(records, retail_records))
@@ -823,6 +830,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     del retail_records
     profile('retail_quote_graph_ready', cards=len(cards))
     recent_ck = read_ck_snapshot(input_dir / 'hareruya_ck_retail.json.gz', {'meta': {}, 'cards': []})
+    recent_ck['cards'] = [repair_ck_foil_split(row, foil_split_proofs) for row in recent_ck['cards']]
+    del foil_split_proofs
     profile('recent_ck_streamed', cards=len(recent_ck['cards']))
     recent_skus = defaultdict(list)
     for row in recent_ck['cards']: recent_skus[row['sku']].append(row)
@@ -853,6 +862,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         row, observed, source_time = newer_ck_quote(row, ck['meta'], recent_rows[0] if len(recent_rows) == 1 else None,
                                                  recent_ck['meta'], references.get(row['scryfallId']))
         source = normalize({**card, 'sourceProductId': row['sku'], 'condition': 'NM', 'matchStatus': 'verified', 'conditionBasis': 'Explicit CK NM retail / standard buylist'})
+        if row.get('ckIdentityRepairEvidence'):
+            source.update({k: row[k] for k in ('sourceScryfallId', 'sourceCollectorNumber',
+                'sourceScryfallSet', 'ckIdentityRepairEvidence') if k in row})
         if card['finish'] not in ('foil', 'nonfoil'):
             source['treatmentEvidence'] = {**card['treatmentEvidence'], 'ckSku': row['sku'], 'ckVariation': row.get('variation', '')}
         conditions = row.get('conditions', {}); cost = float(conditions.get('nm_price') or 0)

@@ -13,7 +13,7 @@ import update_hareruya_prices as legacy
 from hareruya_capture import annotate, detail_metadata, detail_prices, detail_stocks, merge_listing, timestamp
 from hareruya_movements import record_refresh
 from hareruya_catalog_rotation import (capture as capture_catalog, discovery_due,
-    merge_discovered_partitions, coverage as catalog_coverage, DISCOVERY_URL, BLOCKED_HTTP)
+    merge_discovered_partitions, coverage as catalog_coverage, DISCOVERY_URL, BLOCKED_HTTP, parse_languages)
 
 
 def key(row):
@@ -56,7 +56,8 @@ def capture_detail(old, at, retail=False):
     return row
 
 
-def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog_pages=90):
+def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog_pages=90, catalog_languages="all"):
+    languages = parse_languages(catalog_languages)
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     previous = legacy.load_previous()
     rotation = copy.deepcopy(previous.get("meta", {}).get("catalogRotation", {}))
@@ -105,14 +106,16 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
                           "coverage":catalog_coverage(rotation, at)}
     if listings and catalog_pages and not source_blocked.is_set():
         try:
-            if discovery_due(rotation, at):
+            configured_languages = {p.get("language", "EN") for p in rotation.get("partitions", [])}
+            if discovery_due(rotation, at) or (not set(languages).issubset(configured_languages)
+                    and not rotation.get("discovery", {}).get("error")):
                 try:
-                    rotation = merge_discovered_partitions(rotation, legacy.fetch(DISCOVERY_URL), at)
+                    rotation = merge_discovered_partitions(rotation, legacy.fetch(DISCOVERY_URL), at, languages=languages)
                 except Exception as error:
                     # A failed/malformed new form cannot erase old cursor state.
                     rotation["discovery"] = {**rotation.get("discovery", {}), "lastAttemptAt":at,
                                              "error":f"{type(error).__name__}: {error}"}
-                    failures.append(f"English catalog discovery: {type(error).__name__}: {error}")
+                    failures.append(f"Purchase catalog discovery: {type(error).__name__}: {error}")
                     handle_restriction(error)
             def checkpoint(rows, state, report):
                 for row in rows:
@@ -125,6 +128,7 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
                 temp.write_text(json.dumps(draft, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
                 temp.replace(legacy.OUTPUT)
             if rotation.get("partitions") and not source_blocked.is_set():
+                rotation["activeLanguages"] = list(languages)
                 _, rotation, catalog_report = capture_catalog(rotation, catalog_pages, at, checkpoint)
                 pages += catalog_report["pagesAttempted"]
                 failures.extend(catalog_report["failures"])
@@ -132,7 +136,7 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
                     source_blocked.set()
                     access["sourceBlockedUntil"] = catalog_report["blockedUntil"]
         except Exception as error:
-            failures.append(f"English catalog: {type(error).__name__}: {error}")
+            failures.append(f"Purchase catalog: {type(error).__name__}: {error}")
             handle_restriction(error)
     # Rotate every known product instead of only discovering new card names.
     pending = sorted((r for k, r in items.items() if k not in listed_keys and not source_blocked.is_set()), key=lambda r: (
@@ -205,7 +209,12 @@ if __name__ == "__main__":
     parser.add_argument("--retail-limit", type=int, default=12)
     parser.add_argument("--no-listings", action="store_true")
     parser.add_argument("--catalog-pages", type=int, default=90)
+    parser.add_argument("--catalog-languages", default="all", help="EN, JP, EN,JP or all; shares the total page budget")
     args = parser.parse_args()
+    try:
+        parse_languages(args.catalog_languages)
+    except ValueError as error:
+        parser.error(str(error))
     if not 0 <= args.detail_limit <= 1000 or not 1 <= args.workers <= 4 or args.retail_limit < 0 or not 0 <= args.catalog_pages <= 600:
         parser.error("invalid batch size")
-    raise SystemExit(refresh(args.detail_limit, args.workers, args.retail_limit, not args.no_listings, args.catalog_pages))
+    raise SystemExit(refresh(args.detail_limit, args.workers, args.retail_limit, not args.no_listings, args.catalog_pages, args.catalog_languages))

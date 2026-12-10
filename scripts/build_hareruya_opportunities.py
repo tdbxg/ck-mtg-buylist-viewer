@@ -154,9 +154,15 @@ def hareruya_identity(row, resolutions=None, at=None):
     if row.get('foil') is not None and row.get('foil') is not (finish != 'nonfoil'):
         return None, 'identityMismatch'
     raw_set = row.get("set", "")
-    match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX))?", raw_set)
+    match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF))?", raw_set)
     if not match:
         return None, "setUnknown"
+    if match[2] in ('SF', 'GF'):
+        expected = {'40K-SF': 'surgefoil', 'UNF-GF': 'galaxyfoil'}.get(raw_set)
+        if expected is None:
+            return None, 'setUnknown'
+        if finish != expected:
+            return None, 'identityMismatch'
     code = SET_ALIASES.get(match[1], match[1].lower())
     if re.findall(r'\[([^\]]+)\]', title) != [raw_set]:
         return None, "identityMismatch"
@@ -194,8 +200,12 @@ def ck_key(row, exact=None):
 
 def ck_identity_index(cards, identities=None):
     """Separate proven treatments; unresolved rivals still prevent uniqueness."""
+    from hareruya_bulk_prints import repair_ck_foil_split
+    splits = {sid: exact['ckFoilSplitEvidence'] for sid, exact in (identities or {}).items()
+              if exact.get('ckFoilSplitEvidence')}
     index, unknown = defaultdict(list), defaultdict(list)
     for card in cards:
+        card = repair_ck_foil_split(card, splits)
         exact = (identities or {}).get(card.get('scryfallId'))
         if ck_print_number_conflict(card, exact):
             continue
@@ -212,7 +222,10 @@ def ck_identity_index(cards, identities=None):
     return index
 
 
-def compact_retail(raw, metadata, requested, at):
+def compact_retail(raw, metadata, requested, at, identities=None):
+    from hareruya_bulk_prints import repair_ck_foil_split
+    splits = {sid: exact['ckFoilSplitEvidence'] for sid, exact in (identities or {}).items()
+              if exact.get('ckFoilSplitEvidence')}
     requested_physical = {identity[:2] for identity in requested}
     by_sku = {r["sku"]: r for r in metadata["cards"]}
     cards = []
@@ -228,6 +241,7 @@ def compact_retail(raw, metadata, requested, at):
                      "cashUsd": float(decimal(item.get("price_buy"))), "qtyBuying": int(decimal(item.get("qty_buying"))),
                      "edition": item.get("edition", ""), "variation": item.get("variation", ""),
                      "ckName": item.get("name", ""), "ckUrl": urljoin(raw["meta"]["base_url"], item["url"])})
+        card = repair_ck_foil_split(card, splits)
         # Keep all source finishes for the requested physical printing. The
         # exact official record is available later for alias-aware grouping;
         # selecting a finish here would lose literal alternate-name evidence.
@@ -450,6 +464,10 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1]['nameRepairEvidence'] = row['nameRepairEvidence']
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            if card.get('ckIdentityRepairEvidence'):
+                rows[-1]['ckIdentityRepairEvidence'] = card['ckIdentityRepairEvidence']
+                rows[-1]['ckSourceIdentity'] = {'scryfallId': card['sourceScryfallId'],
+                    'collectorNumber': card['sourceCollectorNumber'], 'set': card['sourceScryfallSet']}
             physical = embedded_print(row)
             if physical:
                 rows[-1]['identityMethod'] = 'explicitOriginalSetCollector'
@@ -507,6 +525,10 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "hareruyaUrl": f"https://www.hareruyamtg.com/ja/purchase/detail/{row['productId']}?lang=EN",
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
+        if card.get('ckIdentityRepairEvidence'):
+            items[-1]['ckIdentityRepairEvidence'] = card['ckIdentityRepairEvidence']
+            items[-1]['ckSourceIdentity'] = {'scryfallId': card['sourceScryfallId'],
+                'collectorNumber': card['sourceCollectorNumber'], 'set': card['sourceScryfallSet']}
     items.sort(key=lambda r: (-r["spreadJpy"], r["key"]))
     now_by_key = {r["key"]: r for r in items}
     old_by_key = {r["key"]: r for r in previous.get("items", [])}
@@ -691,7 +713,7 @@ def refresh(ck_path=None, fx_path=None, no_network=False, resolution_limit=120, 
             if len(raw.get("data", [])) < 1000:
                 raise ValueError("CK snapshot unexpectedly small")
             captured = datetime.fromtimestamp(ck_path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds") if ck_path else iso_now()
-            retail = compact_retail(raw, metadata, requested, captured)
+            retail = compact_retail(raw, metadata, requested, captured, identities=identities)
             write_json(RETAIL, retail, zipped=True)
         except Exception as error:
             failures.append(f"CK: {type(error).__name__}; previous capture retained")

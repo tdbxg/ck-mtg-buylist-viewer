@@ -179,6 +179,45 @@ class CaptureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 capture_detail({"productId": "1", "language": "EN", "buy": {"EN": 700}}, "2026-11-14T00:00:00Z")
 
+class BilingualScheduledCaptureTests(unittest.TestCase):
+    def test_real_rotation_checkpoints_both_languages_and_preserves_history_source(self):
+        import hareruya_catalog_rotation as rotation
+        form='<select name="cardset">'+''.join(f'<option value="{i}">Series {i}</option>' for i in range(1,105))+'</select>'
+        def page(language):
+            return f'<p class="count_number">1</p><li class="itemList"><a class="itemName" href="/ja/purchase/detail/999?lang={language}">【{language}】(001)《甲/Example Card》[SLD]</a><p class="itemDetail__price">¥ 1200</p></li>'
+        previous={'meta':{'catalogRotation':{'cursor':0,'partitions':[{'id':'1','name':'Series 1','nextPage':1}]}},'items':[]}
+        def fetch(url):
+            if url==refresh_module.DISCOVERY_URL:return form
+            if url==refresh_module.legacy.FX_URL:return '{"rates":{"CNY":0.04}}'
+            return '<html></html>'
+        with tempfile.TemporaryDirectory() as tmp:
+            output=Path(tmp)/'prices.json'
+            with patch.object(refresh_module.legacy,'load_previous',return_value=previous),patch.object(refresh_module.legacy,'OUTPUT',output), \
+                 patch.object(refresh_module.legacy,'fetch',side_effect=fetch),patch.object(rotation,'fetch',side_effect=[page('EN'),page('JP')]), \
+                 patch.object(rotation.time,'sleep'),patch.object(refresh_module,'record_refresh') as history:
+                refresh_module.refresh(0,1,0,True,2,'all')
+            payload=json.loads(output.read_text()); rows=payload['items']
+            self.assertEqual([(r['productId'],r['language']) for r in rows],[('999','EN'),('999','JP')])
+            self.assertTrue(all(r['source']=='englishCatalog' and r['buy'][r['language']]==1200 for r in rows))
+            self.assertEqual(payload['meta']['catalogCapture']['pagesCompletedByLanguage'],{'EN':1,'JP':1})
+            self.assertEqual(payload['meta']['catalogCoverage']['byLanguage']['JP']['everCompletedPartitions'],1)
+            history.assert_called_once();self.assertEqual(history.call_args.args[1]['items'],rows)
+
+    def test_language_expansion_cannot_bypass_discovery_failure_backoff(self):
+        old={'cursor':0,'partitions':[{'id':'223','name':'SLD','nextPage':7}],
+             'discovery':{'lastAttemptAt':'2099-01-01T00:00:00Z','error':'HTTP 500'}}
+        calls=[]
+        def fetch(url):
+            calls.append(url)
+            return '{"rates":{"CNY":0.04}}' if url==refresh_module.legacy.FX_URL else '<html></html>'
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(refresh_module.legacy,'load_previous',return_value={'meta':{'catalogRotation':old},'items':[]}), \
+                 patch.object(refresh_module.legacy,'OUTPUT',Path(tmp)/'prices.json'),patch.object(refresh_module.legacy,'fetch',side_effect=fetch), \
+                 patch.object(refresh_module,'capture_catalog',side_effect=lambda s,p,a,c:([],s,{'pagesAttempted':0,'pagesCompleted':0,'failures':[]})), \
+                 patch.object(refresh_module,'record_refresh'):
+                refresh_module.refresh(0,1,0,True,2,'all')
+        self.assertNotIn(refresh_module.DISCOVERY_URL,calls)
+
 
 if __name__ == "__main__":
     unittest.main()

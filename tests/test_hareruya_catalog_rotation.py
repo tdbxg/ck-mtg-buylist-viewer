@@ -124,3 +124,102 @@ class RotationTests(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertEqual(report["pagesCompleted"], 0)
         self.assertIn("refine", report["failures"][0])
+
+class LanguagePartitionTests(unittest.TestCase):
+    def page(self, language, product, current=1, last=1, total=1):
+        language_id = '2' if language == 'EN' else '1'
+        link = '' if current == last else f'<a href="/ja/purchase/search?cardset=223&amp;language%5B0%5D={language_id}&amp;page={last}">last</a>'
+        return f'''<p class="count_number">{total}</p><li class="itemList"><a class="itemName" href="/ja/purchase/detail/{product}?lang={language}">【{language}】(001)《甲/Example Card》[SLD]</a><p class="itemDetail__price">¥ 1200</p></li>{link}'''
+
+    def test_language_selection_accepts_all_or_explicit_without_unrecognized_language(self):
+        self.assertEqual(rotation.parse_languages('all'), ('EN', 'JP'))
+        self.assertEqual(rotation.parse_languages('en,jp'), ('EN', 'JP'))
+        self.assertEqual(rotation.parse_languages('JP'), ('JP',))
+        with self.assertRaises(ValueError): rotation.parse_languages('EN,XX')
+
+    def test_expand_languages_preserves_old_en_history_cursor_and_split_partitions(self):
+        old = {'version':2, 'cursor':1, 'partitions':[
+            {'id':'223', 'name':'SLD', 'foil':0, 'nextPage':7, 'completedAt':'2026-12-01T00:00:00Z', 'completedPasses':3},
+            {'id':'223', 'name':'SLD', 'foil':1, 'nextPage':9},
+            {'id':'2', 'name':'Other', 'nextPage':3}], 'blockedUntil':'2026-12-11T00:00:00Z'}
+        form = series_form([223,*range(1,104)])
+        merged = rotation.merge_discovered_partitions(old,form,'2026-12-10T00:00:00Z',languages=('EN','JP'))
+        self.assertEqual(merged['cursor'], old['cursor'])
+        self.assertEqual(merged['blockedUntil'], old['blockedUntil'])
+        for index, before in enumerate(old['partitions']):
+            for key,value in before.items():
+                if key != 'name': self.assertEqual(merged['partitions'][index][key],value)
+        self.assertEqual(sum(p['id']=='223' and p.get('language','EN')=='EN' for p in merged['partitions']),2)
+        jp=[p for p in merged['partitions'] if p['id']=='223' and p.get('language')=='JP']
+        self.assertEqual(len(jp),1); self.assertEqual(jp[0]['nextPage'],1)
+        again=rotation.merge_discovered_partitions(merged,form,'2026-12-10T00:01:00Z',languages=('EN','JP'))
+        self.assertEqual(len(again['partitions']),len(merged['partitions']))
+
+    def test_two_language_pages_share_total_budget_alternate_and_resume(self):
+        state={'cursor':0,'activeLanguages':['EN','JP'],'partitions':[
+          {'id':'223','name':'SLD','nextPage':7},
+          {'id':'223','name':'SLD','language':'JP','nextPage':1}]}
+        pages=[self.page('EN',1,7,9,500),self.page('JP',2,1,3,120),self.page('EN',3,8,9,500)]
+        with patch.object(rotation,'fetch',side_effect=pages) as fetch, patch.object(rotation.time,'sleep'):
+            rows,result,report=rotation.capture(state,3,'2026-12-10T00:00:00Z')
+        self.assertEqual(fetch.call_count,3); self.assertEqual([r['language'] for r in rows],['EN','JP','EN'])
+        self.assertEqual([p['nextPage'] for p in result['partitions']],[9,2])
+        with patch.object(rotation,'fetch',return_value=self.page('JP',4,2,3,120)) as fetch, patch.object(rotation.time,'sleep'):
+            rotation.capture(result,1,'2026-12-10T00:30:00Z')
+        self.assertIn('language%5B%5D=1',fetch.call_args.args[0]);self.assertIn('page=2',fetch.call_args.args[0])
+
+    def test_one_language_filter_does_not_advance_other_language(self):
+        state={'cursor':0,'activeLanguages':['JP'],'partitions':[
+          {'id':'223','name':'SLD','nextPage':7}, {'id':'223','name':'SLD','language':'JP','nextPage':1}]}
+        with patch.object(rotation,'fetch',return_value=self.page('JP',2)) as fetch,patch.object(rotation.time,'sleep'):
+            rows,result,report=rotation.capture(state,1,'2026-12-10T00:00:00Z')
+        self.assertEqual(result['partitions'][0]['nextPage'],7);self.assertEqual(rows[0]['language'],'JP')
+        self.assertIn('language%5B%5D=1',fetch.call_args.args[0])
+
+    def test_jp_partition_rejects_mislabeled_english_quote(self):
+        state={'activeLanguages':['JP'],'partitions':[{'id':'223','language':'JP','name':'SLD','nextPage':1}]}
+        with patch.object(rotation,'fetch',return_value=self.page('EN',1)),patch.object(rotation.time,'sleep'):
+            rows,result,report=rotation.capture(state,1,'2026-12-10T00:00:00Z')
+        self.assertEqual(rows,[]);self.assertEqual(report['pagesCompleted'],0);self.assertEqual(result['partitions'][0]['nextPage'],1)
+
+    def test_current_last_page_is_not_lost_when_not_linked(self):
+        html=self.page('EN',1,current=7,last=7,total=380)+'<a href="/ja/purchase/search?cardset=223&amp;language%5B0%5D=2&amp;page=6">previous</a>'
+        self.assertEqual(rotation.page_info(html,'223',current_page=7)['lastPage'],7)
+
+    def test_coverage_separates_language_counts(self):
+        state={'partitions':[{'id':'223','nextPage':1,'completedAt':'2026-12-09T23:00:00Z'}, {'id':'223','language':'JP','nextPage':2}]}
+        report=rotation.coverage(state,'2026-12-10T00:00:00Z')
+        self.assertEqual(report['languages'],['EN','JP']);self.assertFalse(report['complete'])
+        self.assertEqual(report['byLanguage']['EN']['everCompletedPartitions'],1)
+        self.assertEqual(report['byLanguage']['JP']['everCompletedPartitions'],0)
+
+    def test_jp_only_run_preserves_legacy_en_resume_cursor_for_later(self):
+        state={'cursor':1,'activeLanguages':['JP'],'partitions':[
+          {'id':'224','name':'Other','nextPage':3}, {'id':'223','name':'SLD','nextPage':7},
+          {'id':'223','name':'SLD','language':'JP','nextPage':1}]}
+        with patch.object(rotation,'fetch',return_value=self.page('JP',2)),patch.object(rotation.time,'sleep'):
+            _,state,_=rotation.capture(state,1,'2026-12-10T00:00:00Z')
+        state['activeLanguages']=['EN']
+        with patch.object(rotation,'fetch',return_value=self.page('EN',3,7,8,480)) as fetch,patch.object(rotation.time,'sleep'):
+            rotation.capture(state,1,'2026-12-10T00:30:00Z')
+        self.assertIn('cardset=223',fetch.call_args.args[0]);self.assertIn('page=7',fetch.call_args.args[0])
+
+    def test_split_one_language_keeps_other_language_stable_cursor(self):
+        state={'cursor':0,'activeLanguages':['JP','EN'],'partitions':[
+          {'id':'223','name':'SLD','language':'JP','nextPage':1}, {'id':'223','name':'SLD','nextPage':8}]}
+        pages=['<p class="search_results_exceeded">too many</p>',self.page('EN',3,8,9,540)]
+        with patch.object(rotation,'fetch',side_effect=pages) as fetch,patch.object(rotation.time,'sleep'):
+            rows,state,report=rotation.capture(state,2,'2026-12-10T00:00:00Z')
+        self.assertEqual([p.get('foil') for p in state['partitions'][:2]],[0,1])
+        self.assertEqual(state['partitions'][2]['nextPage'],9)
+        self.assertEqual(rows[0]['language'],'EN');self.assertIn('page=8',fetch.call_args_list[1].args[0])
+
+    def test_access_denial_stops_both_languages_and_preserves_quotes(self):
+        from urllib.error import HTTPError
+        state={'cursor':0,'activeLanguages':['EN','JP'],'partitions':[
+          {'id':'223','name':'SLD','nextPage':7}, {'id':'223','name':'SLD','language':'JP','nextPage':1}]}
+        with patch.object(rotation,'fetch',side_effect=HTTPError('url',403,'Forbidden',{},None)) as fetch,patch.object(rotation.time,'sleep'):
+            rows,state,report=rotation.capture(state,90,'2026-12-10T00:00:00Z')
+        self.assertEqual(fetch.call_count,1);self.assertEqual(rows,[])
+        self.assertEqual([p['nextPage'] for p in state['partitions']],[7,1])
+        self.assertEqual(report['pagesAttemptedByLanguage'],{'EN':1});self.assertTrue(state['blockedUntil'])

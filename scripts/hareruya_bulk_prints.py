@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
@@ -11,9 +12,76 @@ from urllib.request import ProxyHandler, Request, build_opener
 from hareruya_capture import timestamp
 from hareruya_titles import repair_stored_title_names, title_names
 from secret_lair_identity import embedded_print, with_secret_lair_aliases
-from print_treatments import hareruya_treatment
+from print_treatments import hareruya_treatment, ck_treatment, ck_print_number_conflict
 
-FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
+FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "illustration_id", "frame", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
+
+
+def build_ck_foil_split_proofs(cards, source='', source_at=''):
+    """Prove catalog splits of an ordinary print N into its foil-only N★.
+
+    Exhaust the complete input before returning any proofs. Other suffixes,
+    artwork variants, promo finishes and ambiguous records are not aliases.
+    """
+    from build_hareruya_opportunities import name_key
+    originals, foils = defaultdict(dict), defaultdict(dict)
+    fields = ('id', 'name', 'oracle_id', 'illustration_id', 'frame', 'lang', 'set',
+              'collector_number', 'finishes', 'promo_types', 'oversized')
+    for card in cards:
+        if (card.get('lang') != 'en' or card.get('oversized') or card.get('promo_types')
+                or not all(card.get(k) for k in ('id', 'name', 'oracle_id', 'illustration_id', 'frame', 'set'))):
+            continue
+        collector = str(card.get('collector_number') or '')
+        finishes = card.get('finishes')
+        star = re.fullmatch(r'(\d+)★', collector)
+        if finishes == ['foil'] and star:
+            base = star[1]
+            destination = foils
+        elif finishes == ['nonfoil'] and re.fullmatch(r'\d+', collector):
+            base = collector
+            destination = originals
+        else:
+            continue
+        key = (card['set'], base, name_key(card['name']), card['oracle_id'], card['illustration_id'], card['frame'])
+        destination[key][card['id']] = {k: card.get(k) for k in fields}
+    result = {}
+    for key, targets in foils.items():
+        candidates = originals.get(key, {})
+        if len(targets) != 1 or len(candidates) != 1:
+            continue
+        original, target = next(iter(candidates.values())), next(iter(targets.values()))
+        if original['id'] == target['id']:
+            continue
+        result[original['id']] = {'method': 'officialOrdinaryFoilStarSplit',
+            'sourceIdentity': original, 'targetIdentity': target,
+            'source': source, 'sourceUpdatedAt': source_at,
+            'relation': 'sameSetNameOracleArtworkFrameAndUniqueFoilOnlyStarCollector'}
+    return result
+
+
+def repair_ck_foil_split(card, proofs):
+    """Use a proven finish split without altering a CK quote or source ID."""
+    from build_hareruya_opportunities import name_key, number, NON_ENGLISH
+    proof = proofs.get(card.get('scryfallId'))
+    if not proof or card.get('foil') is not True:
+        return card
+    original, target = proof.get('sourceIdentity', {}), proof.get('targetIdentity', {})
+    # Revalidate the saved proof itself, rather than trusting a persisted flag.
+    rebuilt = build_ck_foil_split_proofs(iter([original, target]), proof.get('source', ''), proof.get('sourceUpdatedAt', ''))
+    if rebuilt.get(original.get('id')) != proof:
+        return card
+    if (card.get('scryfallId') != original['id']
+            or str(card.get('scryfallSet') or '').lower() != original['set']
+            or number(card.get('collectorNumber')) != number(original['collector_number'])
+            or name_key(card.get('name')) != name_key(original['name'])
+            or (card.get('ckName') and name_key(card['ckName']) != name_key(original['name']))
+            or ck_treatment(card, original) != 'foil' or ck_print_number_conflict(card, original)
+            or NON_ENGLISH.search(str(card.get('edition') or '') + ' ' + str(card.get('variation') or ''))):
+        return card
+    return {**card, 'sourceScryfallId': original['id'],
+            'sourceCollectorNumber': card['collectorNumber'], 'sourceScryfallSet': card['scryfallSet'],
+            'scryfallId': target['id'], 'collectorNumber': target['collector_number'], 'scryfallSet': target['set'],
+            'ckIdentityRepairEvidence': proof}
 
 
 def read_cards(path):
@@ -75,9 +143,13 @@ def build_proofs(cards, hareruya, at, source, source_at):
     wanted, targets, alias_targets = set(), [], set()
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
-        match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX))?", row.get("set", ""))
+        match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF))?", row.get("set", ""))
         if row.get("language") != "EN" or not match:
             continue
+        if match[2] in ('SF', 'GF'):
+            expected = {'40K-SF': 'surgefoil', 'UNF-GF': 'galaxyfoil'}.get(row['set'])
+            if expected is None or hareruya_treatment(row.get('variation')) != expected:
+                continue
         code = SET_ALIASES.get(match[1], match[1].lower())
         try:
             embedded = embedded_print(row)
@@ -115,6 +187,8 @@ def build_proofs(cards, hareruya, at, source, source_at):
         for key in keys:
             groups[key][card["id"]] = exact
     resolutions = {}
+    for source_id, proof in build_ck_foil_split_proofs(iter(identities.values()), source, source_at).items():
+        identities[source_id]['ckFoilSplitEvidence'] = proof
     for row, code, finish in targets:
         key = resolution_key(row, code, finish)
         resolutions[key] = {"source":source, "sourceUpdatedAt":source_at, "acquiredAt":at,

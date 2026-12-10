@@ -13,6 +13,25 @@ on:
         default: false
         required: false
         type: boolean
+      catalog_only:
+        description: Capture purchase catalog pages and publish prices, without details, retail, announcements or other shops
+        default: false
+        required: false
+        type: boolean
+      catalog_pages:
+        description: Maximum purchase catalog pages for this batch (1 to 600)
+        default: '90'
+        required: false
+        type: string
+      catalog_languages:
+        description: Purchase catalog languages (EN, JP, or all)
+        default: all
+        required: false
+        type: choice
+        options:
+          - all
+          - EN
+          - JP
   schedule:
     - cron: "11,41 * * * *"
 
@@ -60,20 +79,29 @@ jobs:
         continue-on-error: true
         env:
           DETAIL_LIMIT: ${{ inputs.detail_limit || '240' }}
-        run: python scripts/refresh_hareruya.py --detail-limit "$DETAIL_LIMIT" --workers 3 --retail-limit 12 --catalog-pages 90
+          CATALOG_ONLY: ${{ inputs.catalog_only || false }}
+          CATALOG_PAGES: ${{ inputs.catalog_pages || '90' }}
+          CATALOG_LANGUAGES: ${{ inputs.catalog_languages || 'all' }}
+        run: |
+          python -c 'import os; n=int(os.environ["CATALOG_PAGES"]); assert 1 <= n <= 600, "catalog_pages must be between 1 and 600"'
+          if [ "$CATALOG_ONLY" = true ]; then
+            python scripts/refresh_hareruya.py --detail-limit 0 --workers 1 --retail-limit 0 --catalog-pages "$CATALOG_PAGES" --catalog-languages "$CATALOG_LANGUAGES"
+          else
+            python scripts/refresh_hareruya.py --detail-limit "$DETAIL_LIMIT" --workers 3 --retail-limit 12 --catalog-pages "$CATALOG_PAGES" --catalog-languages "$CATALOG_LANGUAGES"
+          fi
       - name: Verify English product identities and sale stock
         id: versions
-        if: inputs.identity_only != true
+        if: inputs.identity_only != true && inputs.catalog_only != true
         continue-on-error: true
         run: python scripts/verify_hareruya_versions.py --limit 80 --workers 2
       - name: Fill missing retail quotes across the complete catalog
         id: retail
-        if: inputs.identity_only != true
+        if: inputs.identity_only != true && inputs.catalog_only != true
         continue-on-error: true
         run: python scripts/refresh_hareruya_retail.py --limit 240 --workers 2 --max-seconds 240
       - name: Collect official public X announcements
         id: social
-        if: always() && inputs.identity_only != true && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11,41 * * * *')
+        if: always() && inputs.identity_only != true && inputs.catalog_only != true && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11,41 * * * *')
         continue-on-error: true
         env:
           FORCE_X: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
@@ -104,7 +132,7 @@ jobs:
         run: python scripts/build_hareruya_frontend_payload.py
       - name: Refresh Card Rush buy list
         id: cardrush
-        if: always() && inputs.identity_only != true
+        if: always() && inputs.identity_only != true && inputs.catalog_only != true
         continue-on-error: true
         run: |
           python - <<'PY'
@@ -120,7 +148,7 @@ jobs:
           PY
       - name: Update additional Japanese stores
         id: japan_collect
-        if: always() && inputs.identity_only != true
+        if: always() && inputs.identity_only != true && inputs.catalog_only != true
         continue-on-error: true
         run: python scripts/collect_japan_shops.py
       - name: Build cross-store spreads

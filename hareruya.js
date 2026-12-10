@@ -409,7 +409,7 @@ function filterRows() {
 }
 
 function updateFilterSummary() {
-  const count = [state.query, state.printQuery, state.language, state.set, state.minBuy > 0, state.withImageOnly, state.buyableOnly].filter(Boolean).length;
+  const count = [state.query, state.printQuery, state.language, state.set, state.minBuy > 0, state.withImageOnly, state.buyableOnly, state.freshOnly, state.watchedOnly].filter(Boolean).length;
   els.filterSummary.textContent = count ? `${count} 项已筛选` : "默认筛选";
 }
 
@@ -538,7 +538,7 @@ function bindEvents() {
     els.sortSelect.value = "buyRatioDesc";
     els.withImageOnly.checked = false;
     els.buyableOnly.checked = false;
-    document.querySelector("#freshOnly").checked = true;
+    document.querySelector("#freshOnly").checked = false;
     document.querySelector("#watchedOnly").checked = false;
     els.setFinderInput.value = "";
     els.setSelect.value = "";
@@ -656,19 +656,22 @@ function updateDataHint() {
   const text = document.querySelector("#fullDataHintText");
   const button = document.querySelector("#showAllButton");
   if (!hint) return;
-  const meta = state.payload?.meta || {};
-  const stale = state.payload ? quoteCounts().stale : 0;
+  hint.hidden = !state.payload;
+  if (!state.payload) return;
+  const loaded = state.payload.items.length;
+  const filtered = state.results.length;
+  button.hidden = true;
+  if (!state.fullLoaded) {
+    text.textContent = `正在加载已收录目录；已载入 ${loaded.toLocaleString("zh-CN")} 条，当前筛选 ${filtered.toLocaleString("zh-CN")} 条。`;
+    return;
+  }
+  const { stale } = quoteCounts();
+  const scope = `已收录 ${loaded.toLocaleString("zh-CN")} 条报价，当前筛选 ${filtered.toLocaleString("zh-CN")} 条。`;
   if (state.freshOnly) {
-    hint.hidden = false;
-    if (state.fullLoaded) {
-      text.textContent = stale ? `当前仅显示 24 小时内核价，另有 ${stale.toLocaleString("zh-CN")} 条历史报价被隐藏。` : "当前显示 24 小时内核价。";
-      button.hidden = stale === 0;
-    } else {
-      text.textContent = "正在后台加载全量目录，加载完成后即可搜索历史报价…";
-      button.hidden = true;
-    }
+    text.textContent = scope + (stale ? `仅显示 24 小时内核价，另有 ${stale.toLocaleString("zh-CN")} 条历史报价被隐藏。` : "当前显示 24 小时内核价。") + "数量不代表晴屋全店总量。";
+    button.hidden = stale === 0;
   } else {
-    hint.hidden = true;
+    text.textContent = scope + `含 ${stale.toLocaleString("zh-CN")} 条历史报价，逐条保留核价时间。数量不代表晴屋全店总量。`;
   }
 }
 
