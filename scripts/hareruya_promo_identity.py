@@ -20,12 +20,60 @@ OFFICIAL_FIELDS = ('id', 'name', 'lang', 'set', 'collector_number', 'finishes', 
 CK_FIELDS = ('sku', 'scryfallId', 'scryfallSet', 'collectorNumber', 'name', 'ckName',
              'variation', 'edition', 'foil')
 SOURCE_FIELDS = ('productId', 'name', 'language', 'variation', 'set', 'collectorNumber', 'foil')
+LEGACY_PRERELEASE = 'legacyUnnumberedPrerelease'
+
+
+def legacy_prerelease_descriptor(row):
+    """The old store event syntax is explicit; a bare -P suffix is not proof."""
+    from build_hareruya_opportunities import without_names
+    title = str(row.get('variation') or '')
+    markers = without_names(title)
+    code = str(row.get('set') or '')
+    match = re.fullmatch(r'([A-Z0-9]{2,5})-P', code)
+    if (not match or row.get('language') != 'EN' or row.get('foil') is not True
+            or row.get('collectorNumber') or markers.count('(プレリリース)') != 1
+            or re.findall(r'【([^】]+)】', markers) != ['EN', 'Foil']
+            or re.findall(r'\[([^\]]+)\]', markers) != [code]):
+        return None
+    # Accept only the actual old event grammar and its color label. Foreign
+    # language, oversized/display, signing, serial and other annotations stay
+    # unresolved rather than being hidden by removal of the event marker.
+    rest = markers.replace('【EN】', '', 1).replace('【Foil】', '', 1)
+    rest = rest.replace('(プレリリース)', '', 1).replace('[' + code + ']', '', 1).strip()
+    if rest not in {'', '白', '青', '黒', '赤', '緑', '茶', '金', '無', '土地'}:
+        return None
+    return {'promoType': 'prerelease', 'finish': 'foil', 'baseSet': match[1].lower(),
+            'set': 'p' + match[1].lower(), 'collectorNumber': '', 'sourceStyle': LEGACY_PRERELEASE}
+
+
+def legacy_prerelease_print(exact):
+    return bool(exact and re.fullmatch(r'\d+★?', str(exact.get('collector_number') or ''))
+                and exact.get('digital') is False)
+
+
+def legacy_event_candidates(row, cards):
+    """Count all physical event rivals before filtering supported suffixes.
+
+    A same-event dagger/other-variant record still prevents a numberless source
+    from selecting the ordinary print. Price or CK availability cannot pick it.
+    """
+    from build_hareruya_opportunities import names_match_print
+    desc = legacy_prerelease_descriptor(row)
+    if not desc:
+        return {}
+    return {c['id']: c for c in cards if c.get('id') and c.get('lang') == 'en'
+            and c.get('set') == desc['set'] and not c.get('oversized')
+            and c.get('digital') is not True and 'foil' in (c.get('finishes') or [])
+            and 'prerelease' in (c.get('promo_types') or []) and names_match_print(row, c)}
 
 
 def hareruya_promo_descriptor(row):
     """Read one explicitly numbered EN promo without rewriting source fields."""
     from build_hareruya_opportunities import number, without_names
     from print_treatments import hareruya_treatment
+    legacy = legacy_prerelease_descriptor(row)
+    if legacy:
+        return legacy
     title = str(row.get('variation') or '')
     markers = without_names(title)
     kinds = [kind for kind, spec in PROMOS.items() if spec['marker'] in markers]
@@ -70,10 +118,11 @@ def official_promo_type(exact, finish):
     if len(kinds) != 1:
         return None
     kind = kinds[0]
+    legacy = kind == 'prerelease' and legacy_prerelease_print(exact)
     if (types - PROMOS[kind]['allowed']
-            or not re.fullmatch(r'\d+' + PROMOS[kind]['suffix'], str(exact.get('collector_number') or ''))
+            or not (legacy or re.fullmatch(r'\d+' + PROMOS[kind]['suffix'], str(exact.get('collector_number') or '')))
             or (kind == 'prerelease' and (finish != 'foil'
-                or ('setpromo' in types and 'datestamped' not in types)))):
+                or (not legacy and 'setpromo' in types and 'datestamped' not in types)))):
         return None
     return kind
 
@@ -82,6 +131,7 @@ def hareruya_promo_matches(row, exact):
     from build_hareruya_opportunities import names_match_print, number
     desc = hareruya_promo_descriptor(row)
     return bool(desc and official_promo_type(exact, desc['finish']) == desc['promoType']
+                and (desc.get('sourceStyle') != LEGACY_PRERELEASE or legacy_prerelease_print(exact))
                 and exact.get('set') == desc['set']
                 and (not desc['collectorNumber'] or number(exact.get('collector_number')) == desc['collectorNumber'])
                 and names_match_print(row, exact))
@@ -104,6 +154,10 @@ def resolve_hareruya_promo(row, resolutions, at):
     entry = (resolutions or {}).get(promo_resolution_key(row), {})
     if entry.get('complete') is not True or not fresh(entry.get('checkedAt'), at or iso_now(), 168):
         return None, 'identityMissing'
+    if desc.get('sourceStyle') == LEGACY_PRERELEASE:
+        group = legacy_event_candidates(row, entry.get('cards', []))
+        if len(group) != 1:
+            return None, 'ambiguousPrint' if group else 'identityMismatch'
     matches = {c.get('id'): c for c in entry.get('cards', []) if c.get('id') and hareruya_promo_matches(row, c)}
     if len(matches) != 1:
         return None, 'ambiguousPrint' if matches else 'identityMismatch'
@@ -124,6 +178,7 @@ def ck_promo_evidence(card, exact):
             or str(card.get('variation') or '').casefold() != PROMOS[kind]['ckVariation'].casefold()
             or NON_ENGLISH.search(str(card.get('edition') or '') + ' ' + str(card.get('variation') or ''))
             or name_key(card.get('name')) not in card_name_keys(exact)
+            or (kind == 'prerelease' and legacy_prerelease_print(exact) and not card.get('ckName'))
             or (card.get('ckName') and name_key(card['ckName']) not in card_name_keys(exact))):
         return None
     return {'promoType': kind, 'finish': finish, 'scryfallId': exact['id']}
@@ -141,14 +196,19 @@ def promo_pair_evidence(row, card, exact, candidates=None):
         group = candidates if candidates is not None else (saved_group.get('cards') if saved_group.get('complete') is True else None)
         if group is None:
             return None
-        matches = {c.get('id') for c in group if c.get('id') and hareruya_promo_matches(row, c)}
+        matches = (set(legacy_event_candidates(row, group)) if desc.get('sourceStyle') == LEGACY_PRERELEASE
+                   else {c.get('id') for c in group if c.get('id') and hareruya_promo_matches(row, c)})
         if matches != {exact['id']}:
             return None
-    return {'method': 'explicitSourcePromoAndExactPhysicalPrinting',
+    result = {'method': 'explicitSourcePromoAndExactPhysicalPrinting',
             'promoType': desc['promoType'], 'finish': desc['finish'], 'scryfallId': exact['id'],
             'hareruya': {k: row.get(k) for k in SOURCE_FIELDS},
             'ck': {k: card.get(k) for k in CK_FIELDS},
             'official': {k: exact.get(k) for k in OFFICIAL_FIELDS}}
+    if desc.get('sourceStyle') == LEGACY_PRERELEASE:
+        result['sourceStyle'] = LEGACY_PRERELEASE
+        result['official']['digital'] = exact.get('digital')
+    return result
 
 
 def revalidate_promo_evidence(evidence, exact, candidates=None):

@@ -1,0 +1,802 @@
+{
+  "sourceCommit": "66169c502ad62fd9db238727d47d933c32bce76a",
+  "officialFileSha256": "13fc83677dfb9705fdafd14dbde929cc991be0ef701e99dbecc2e92d3570a16b",
+  "records": [
+    {
+      "productId": "30577",
+      "source": {
+        "productId": "30577",
+        "language": "EN",
+        "name": "Abhorrent Overlord",
+        "nameJa": "忌まわしき首領",
+        "set": "THS-P",
+        "variation": "【EN】【Foil】《忌まわしき首領/Abhorrent Overlord》(プレリリース)[THS-P] 黒",
+        "foil": true,
+        "image": "https://files.hareruyamtg.com/img/goods/L/THStoken/Promo/5.jpg",
+        "identityEvidence": {
+          "title": "【EN】【Foil】《忌まわしき首領/Abhorrent Overlord》(プレリリース)[THS-P] 黒",
+          "language": "EN",
+          "kind": "officialListing",
+          "url": "https://www.hareruyamtg.com/ja/purchase/detail/30577?lang=EN",
+          "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=277&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=22",
+          "capturedAt": "2026-12-05T10:37:08+00:00"
+        },
+        "collectorNumber": "",
+        "buy": {
+          "EN": 100
+        },
+        "sale": {},
+        "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/30577?lang=EN",
+        "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/30577?lang=EN",
+        "capturedAt": "2026-12-05T10:37:08+00:00",
+        "buyCapturedAt": "2026-12-05T10:37:08+00:00",
+        "lastAttemptAt": "2026-12-05T10:37:08+00:00",
+        "buyStatus": "available",
+        "captureError": "",
+        "source": "englishCatalog",
+        "stale": true
+      },
+      "officialCandidates": [
+        {
+          "id": "ef41929a-737c-4fbc-8f74-3af0a8d67145",
+          "name": "Abhorrent Overlord",
+          "flavor_name": null,
+          "printed_name": null,
+          "card_faces": null,
+          "set": "pths",
+          "set_name": "Theros Promos",
+          "collector_number": "75★",
+          "lang": "en",
+          "finishes": [
+            "foil"
+          ],
+          "promo_types": [
+            "setpromo",
+            "datestamped",
+            "prerelease"
+          ],
+          "digital": false,
+          "oversized": false,
+          "oracle_id": "13f63240-a6bb-4333-a3dd-818725c6fb73",
+          "illustration_id": "17dabf04-952c-4040-adee-45455fef45b3",
+          "frame": "2003",
+          "frame_effects": null,
+          "border_color": "black",
+          "type_line": "Creature — Demon",
+          "layout": "normal",
+          "scryfall_uri": "https://scryfall.com/card/pths/75%E2%98%85/abhorrent-overlord?utm_source=api",
+          "secretLairAliasEvidence": null
+        }
+      ],
+      "reason": "",
+      "official": {
+        "id": "ef41929a-737c-4fbc-8f74-3af0a8d67145",
+        "name": "Abhorrent Overlord",
+        "flavor_name": null,
+        "printed_name": null,
+        "card_faces": null,
+        "set": "pths",
+        "set_name": "Theros Promos",
+        "collector_number": "75★",
+        "lang": "en",
+        "finishes": [
+          "foil"
+        ],
+        "promo_types": [
+          "setpromo",
+          "datestamped",
+          "prerelease"
+        ],
+        "digital": false,
+        "oversized": false,
+        "oracle_id": "13f63240-a6bb-4333-a3dd-818725c6fb73",
+        "illustration_id": "17dabf04-952c-4040-adee-45455fef45b3",
+        "frame": "2003",
+        "frame_effects": null,
+        "border_color": "black",
+        "type_line": "Creature — Demon",
+        "layout": "normal",
+        "scryfall_uri": "https://scryfall.com/card/pths/75%E2%98%85/abhorrent-overlord?utm_source=api",
+        "secretLairAliasEvidence": null
+      },
+      "ck": {
+        "id": 193111,
+        "sku": "PTHS-075",
+        "scryfallId": "ef41929a-737c-4fbc-8f74-3af0a8d67145",
+        "name": "Abhorrent Overlord",
+        "ckName": "Abhorrent Overlord",
+        "flavorName": "",
+        "flavorCn": "",
+        "cn": "乖戾督军",
+        "match": "mtgch_name",
+        "edition": "Promotional",
+        "variation": "Prerelease Foil",
+        "activeBuying": false,
+        "foil": true,
+        "ckUrl": "https://www.cardkingdom.com/mtg/promotional/abhorrent-overlord-prerelease-foil",
+        "scryfallUrl": "https://scryfall.com/card/pths/75%E2%98%85/abhorrent-overlord?utm_source=api",
+        "scryfallSet": "pths",
+        "scryfallSetName": "Theros Promos",
+        "collectorNumber": "75★",
+        "rarity": "rare",
+        "releasedAt": "2013-09-21",
+        "finishes": [
+          "foil"
+        ],
+        "promoTypes": [
+          "setpromo",
+          "datestamped",
+          "prerelease"
+        ],
+        "reserved": false,
+        "legalities": {
+          "standard": "not_legal",
+          "future": "not_legal",
+          "historic": "legal",
+          "timeless": "legal",
+          "gladiator": "legal",
+          "pioneer": "legal",
+          "modern": "legal",
+          "legacy": "legal",
+          "pauper": "not_legal",
+          "vintage": "legal",
+          "penny": "legal",
+          "commander": "legal",
+          "oathbreaker": "legal",
+          "standardbrawl": "not_legal",
+          "brawl": "legal",
+          "competitivebrawl": "legal",
+          "alchemy": "not_legal",
+          "paupercommander": "not_legal",
+          "duel": "legal",
+          "oldschool": "not_legal",
+          "premodern": "not_legal",
+          "predh": "not_legal",
+          "tlr": "not_legal"
+        },
+        "formatBucket": "pioneer",
+        "image": "https://cards.scryfall.io/normal/front/e/f/ef41929a-737c-4fbc-8f74-3af0a8d67145.jpg?1605370628",
+        "cashUsd": 0.25,
+        "cashCny": 1.67,
+        "creditUsd": 0.33,
+        "creditCny": 2.17,
+        "qtyBuying": 0,
+        "retailUsd": 1.99,
+        "retailCny": 13.3,
+        "qtyRetail": 11,
+        "marketUsd": 1.08,
+        "marketEur": 1.07,
+        "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F72081%3Fpage%3D1",
+        "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=264019&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+        "conditions": {
+          "nm_price": "1.99",
+          "nm_qty": 1,
+          "ex_price": "1.59",
+          "ex_qty": 8,
+          "vg_price": "1.39",
+          "vg_qty": 2,
+          "g_price": "1.00",
+          "g_qty": 0
+        },
+        "search": "abhorrentoverlordabhorrentoverlord乖戾督军promotionaltherospromospths75pths075prereleasefoil",
+        "cnSource": "mtgch_name"
+      },
+      "quote": {
+        "buyJpy": 100.0,
+        "retailUsd": 1.99,
+        "ckQty": 1,
+        "spreadJpy": -220.62284592,
+        "positive": false,
+        "positiveInStock": false,
+        "hareruyaCapturedAt": "2026-12-05T10:37:08+00:00",
+        "ckCapturedAt": "2026-12-10T04:20:47+00:00",
+        "quoteStatus": "historical"
+      }
+    },
+    {
+      "productId": "30694",
+      "source": {
+        "productId": "30694",
+        "name": "Avatar of Hope",
+        "nameJa": "希望の化身",
+        "set": "PCY-P",
+        "collectorNumber": "",
+        "language": "EN",
+        "image": "https://files.hareruyamtg.com/img/goods/L/PRERE/W_AoH.jpg",
+        "sale": {},
+        "buy": {
+          "EN": 300
+        },
+        "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/30694?lang=EN",
+        "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/30694?lang=EN",
+        "capturedAt": "2026-12-05T10:37:08+00:00",
+        "retailVerified": false,
+        "source": "englishCatalog",
+        "stale": true,
+        "buyCapturedAt": "2026-12-05T10:37:08+00:00",
+        "captureError": "",
+        "variation": "【EN】【Foil】《希望の化身/Avatar of Hope》(プレリリース)[PCY-P] 白",
+        "foil": true,
+        "identityEvidence": {
+          "title": "【EN】【Foil】《希望の化身/Avatar of Hope》(プレリリース)[PCY-P] 白",
+          "language": "EN",
+          "kind": "officialListing",
+          "url": "https://www.hareruyamtg.com/ja/purchase/detail/30694?lang=EN",
+          "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=277&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=18",
+          "capturedAt": "2026-12-05T10:37:08+00:00"
+        },
+        "lastAttemptAt": "2026-12-05T10:37:08+00:00",
+        "buyStatus": "available"
+      },
+      "officialCandidates": [
+        {
+          "id": "f7246341-5a22-4857-b7ab-331843db0915",
+          "name": "Avatar of Hope",
+          "flavor_name": null,
+          "printed_name": null,
+          "card_faces": null,
+          "set": "ppcy",
+          "set_name": "Prophecy Promos",
+          "collector_number": "3",
+          "lang": "en",
+          "finishes": [
+            "foil"
+          ],
+          "promo_types": [
+            "datestamped",
+            "prerelease"
+          ],
+          "digital": false,
+          "oversized": false,
+          "oracle_id": "e2f22cef-9494-4356-aa5c-619aecd7e74d",
+          "illustration_id": "bf84a69b-de4d-467c-a672-c2e6f5c2ed11",
+          "frame": "1997",
+          "frame_effects": null,
+          "border_color": "black",
+          "type_line": "Creature — Avatar",
+          "layout": "normal",
+          "scryfall_uri": "https://scryfall.com/card/ppcy/3/avatar-of-hope?utm_source=api",
+          "secretLairAliasEvidence": null
+        }
+      ],
+      "reason": "",
+      "official": {
+        "id": "f7246341-5a22-4857-b7ab-331843db0915",
+        "name": "Avatar of Hope",
+        "flavor_name": null,
+        "printed_name": null,
+        "card_faces": null,
+        "set": "ppcy",
+        "set_name": "Prophecy Promos",
+        "collector_number": "3",
+        "lang": "en",
+        "finishes": [
+          "foil"
+        ],
+        "promo_types": [
+          "datestamped",
+          "prerelease"
+        ],
+        "digital": false,
+        "oversized": false,
+        "oracle_id": "e2f22cef-9494-4356-aa5c-619aecd7e74d",
+        "illustration_id": "bf84a69b-de4d-467c-a672-c2e6f5c2ed11",
+        "frame": "1997",
+        "frame_effects": null,
+        "border_color": "black",
+        "type_line": "Creature — Avatar",
+        "layout": "normal",
+        "scryfall_uri": "https://scryfall.com/card/ppcy/3/avatar-of-hope?utm_source=api",
+        "secretLairAliasEvidence": null
+      },
+      "ck": {
+        "id": 122325,
+        "sku": "PPCY-003A",
+        "scryfallId": "f7246341-5a22-4857-b7ab-331843db0915",
+        "name": "Avatar of Hope",
+        "ckName": "Avatar of Hope",
+        "flavorName": "",
+        "flavorCn": "",
+        "cn": "希望化身",
+        "match": "mtgch_name",
+        "edition": "Promotional",
+        "variation": "Prerelease Foil",
+        "activeBuying": true,
+        "foil": true,
+        "ckUrl": "https://www.cardkingdom.com/mtg/promotional/avatar-of-hope-prerelease-foil",
+        "scryfallUrl": "https://scryfall.com/card/ppcy/3/avatar-of-hope?utm_source=api",
+        "scryfallSet": "ppcy",
+        "scryfallSetName": "Prophecy Promos",
+        "collectorNumber": "3",
+        "rarity": "rare",
+        "releasedAt": "2000-05-27",
+        "finishes": [
+          "foil"
+        ],
+        "promoTypes": [
+          "datestamped",
+          "prerelease"
+        ],
+        "reserved": false,
+        "legalities": {
+          "standard": "not_legal",
+          "future": "not_legal",
+          "historic": "not_legal",
+          "timeless": "not_legal",
+          "gladiator": "not_legal",
+          "pioneer": "not_legal",
+          "modern": "legal",
+          "legacy": "legal",
+          "pauper": "not_legal",
+          "vintage": "legal",
+          "penny": "legal",
+          "commander": "legal",
+          "oathbreaker": "legal",
+          "standardbrawl": "not_legal",
+          "brawl": "not_legal",
+          "competitivebrawl": "not_legal",
+          "alchemy": "not_legal",
+          "paupercommander": "not_legal",
+          "duel": "legal",
+          "oldschool": "not_legal",
+          "premodern": "legal",
+          "predh": "legal",
+          "tlr": "not_legal"
+        },
+        "formatBucket": "modern",
+        "image": "https://cards.scryfall.io/normal/front/f/7/f7246341-5a22-4857-b7ab-331843db0915.jpg?1606849766",
+        "cashUsd": 3.0,
+        "cashCny": 20.06,
+        "creditUsd": 3.9,
+        "creditCny": 26.07,
+        "qtyBuying": 5,
+        "retailUsd": 6.99,
+        "retailCny": 46.73,
+        "qtyRetail": 10,
+        "marketUsd": 7.71,
+        "marketEur": 1.82,
+        "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F38368%3Fpage%3D1",
+        "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=17706&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+        "conditions": {
+          "nm_price": "6.99",
+          "nm_qty": 0,
+          "ex_price": "5.59",
+          "ex_qty": 8,
+          "vg_price": "4.89",
+          "vg_qty": 2,
+          "g_price": "3.50",
+          "g_qty": 0
+        },
+        "search": "avatarofhopeavatarofhope希望化身promotionalprophecypromosppcy3ppcy003aprereleasefoil",
+        "cnSource": "mtgch_name"
+      },
+      "quote": {
+        "buyJpy": 300.0,
+        "retailUsd": 6.99,
+        "ckQty": 0,
+        "spreadJpy": -826.20788592,
+        "positive": false,
+        "positiveInStock": false,
+        "hareruyaCapturedAt": "2026-12-05T10:37:08+00:00",
+        "ckCapturedAt": "2026-12-10T04:20:47+00:00",
+        "quoteStatus": "historical"
+      }
+    },
+    {
+      "productId": "30609",
+      "source": {
+        "productId": "30609",
+        "language": "EN",
+        "name": "Mayor of Avabruck",
+        "nameJa": "アヴァブルックの町長",
+        "set": "ISD-P",
+        "variation": "【EN】【Foil】《アヴァブルックの町長/Mayor of Avabruck》(プレリリース)[ISD-P] 緑",
+        "foil": true,
+        "image": "https://files.hareruyamtg.com/img/goods/L/PRERE/G_MoA.jpg",
+        "identityEvidence": {
+          "title": "【EN】【Foil】《アヴァブルックの町長/Mayor of Avabruck》(プレリリース)[ISD-P] 緑",
+          "language": "EN",
+          "kind": "officialListing",
+          "url": "https://www.hareruyamtg.com/ja/purchase/detail/30609?lang=EN",
+          "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=277&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=26",
+          "capturedAt": "2026-12-05T10:37:08+00:00"
+        },
+        "collectorNumber": "",
+        "buy": {
+          "EN": 30
+        },
+        "sale": {},
+        "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/30609?lang=EN",
+        "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/30609?lang=EN",
+        "capturedAt": "2026-12-05T10:37:08+00:00",
+        "buyCapturedAt": "2026-12-05T10:37:08+00:00",
+        "lastAttemptAt": "2026-12-05T10:37:08+00:00",
+        "buyStatus": "available",
+        "captureError": "",
+        "source": "englishCatalog",
+        "stale": true
+      },
+      "officialCandidates": [
+        {
+          "id": "685b0777-b4e1-4c85-ad35-524024cb3a71",
+          "name": "Mayor of Avabruck // Howlpack Alpha",
+          "flavor_name": null,
+          "printed_name": null,
+          "card_faces": [
+            {
+              "object": "card_face",
+              "name": "Mayor of Avabruck",
+              "mana_cost": "{1}{G}",
+              "type_line": "Creature — Human Advisor Werewolf",
+              "oracle_text": "Other Human creatures you control get +1/+1.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+              "colors": [
+                "G"
+              ],
+              "power": "1",
+              "toughness": "1",
+              "flavor_text": "He can deny his true nature for only so long.",
+              "watermark": "set",
+              "artist": "Ryan Pancoast",
+              "artist_id": "89cc9475-dda2-4d13-bf88-54b92867a25c",
+              "illustration_id": "eaa9a74c-c45a-439a-a100-1ac695383b2d",
+              "image_uris": {
+                "small": "https://cards.scryfall.io/small/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "normal": "https://cards.scryfall.io/normal/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "large": "https://cards.scryfall.io/large/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "png": "https://cards.scryfall.io/png/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.png?1783941001",
+                "art_crop": "https://cards.scryfall.io/art_crop/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "border_crop": "https://cards.scryfall.io/border_crop/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "thumb": "https://cards.scryfall.io/thumb/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "grid": "https://cards.scryfall.io/grid/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "display": "https://cards.scryfall.io/display/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "art": "https://cards.scryfall.io/art/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "crop": "https://cards.scryfall.io/crop/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "jpeg": "https://cards.scryfall.io/normal/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001"
+              }
+            },
+            {
+              "object": "card_face",
+              "name": "Howlpack Alpha",
+              "mana_cost": "",
+              "type_line": "Creature — Werewolf",
+              "oracle_text": "Each other creature you control that's a Werewolf or a Wolf gets +1/+1.\nAt the beginning of your end step, create a 2/2 green Wolf creature token.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+              "colors": [
+                "G"
+              ],
+              "color_indicator": [
+                "G"
+              ],
+              "power": "3",
+              "toughness": "3",
+              "artist": "Ryan Pancoast",
+              "artist_id": "89cc9475-dda2-4d13-bf88-54b92867a25c",
+              "illustration_id": "f78684e9-21ab-49a8-8706-013acccf9c87",
+              "image_uris": {
+                "small": "https://cards.scryfall.io/small/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "normal": "https://cards.scryfall.io/normal/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "large": "https://cards.scryfall.io/large/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "png": "https://cards.scryfall.io/png/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.png?1783941001",
+                "art_crop": "https://cards.scryfall.io/art_crop/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "border_crop": "https://cards.scryfall.io/border_crop/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+                "thumb": "https://cards.scryfall.io/thumb/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "grid": "https://cards.scryfall.io/grid/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "display": "https://cards.scryfall.io/display/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "art": "https://cards.scryfall.io/art/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "crop": "https://cards.scryfall.io/crop/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+                "jpeg": "https://cards.scryfall.io/normal/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001"
+              }
+            }
+          ],
+          "set": "pisd",
+          "set_name": "Innistrad Promos",
+          "collector_number": "193★",
+          "lang": "en",
+          "finishes": [
+            "foil"
+          ],
+          "promo_types": [
+            "setpromo",
+            "prerelease"
+          ],
+          "digital": false,
+          "oversized": false,
+          "oracle_id": "6e638587-30b3-4c4b-b463-fb415ea048f7",
+          "illustration_id": null,
+          "frame": "2003",
+          "frame_effects": [
+            "sunmoondfc"
+          ],
+          "border_color": "black",
+          "type_line": "Creature — Human Advisor Werewolf // Creature — Werewolf",
+          "layout": "transform",
+          "scryfall_uri": "https://scryfall.com/card/pisd/193%E2%98%85/mayor-of-avabruck-howlpack-alpha?utm_source=api",
+          "secretLairAliasEvidence": null
+        }
+      ],
+      "reason": "",
+      "official": {
+        "id": "685b0777-b4e1-4c85-ad35-524024cb3a71",
+        "name": "Mayor of Avabruck // Howlpack Alpha",
+        "flavor_name": null,
+        "printed_name": null,
+        "card_faces": [
+          {
+            "object": "card_face",
+            "name": "Mayor of Avabruck",
+            "mana_cost": "{1}{G}",
+            "type_line": "Creature — Human Advisor Werewolf",
+            "oracle_text": "Other Human creatures you control get +1/+1.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
+            "colors": [
+              "G"
+            ],
+            "power": "1",
+            "toughness": "1",
+            "flavor_text": "He can deny his true nature for only so long.",
+            "watermark": "set",
+            "artist": "Ryan Pancoast",
+            "artist_id": "89cc9475-dda2-4d13-bf88-54b92867a25c",
+            "illustration_id": "eaa9a74c-c45a-439a-a100-1ac695383b2d",
+            "image_uris": {
+              "small": "https://cards.scryfall.io/small/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "normal": "https://cards.scryfall.io/normal/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "large": "https://cards.scryfall.io/large/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "png": "https://cards.scryfall.io/png/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.png?1783941001",
+              "art_crop": "https://cards.scryfall.io/art_crop/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "border_crop": "https://cards.scryfall.io/border_crop/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "thumb": "https://cards.scryfall.io/thumb/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "grid": "https://cards.scryfall.io/grid/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "display": "https://cards.scryfall.io/display/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "art": "https://cards.scryfall.io/art/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "crop": "https://cards.scryfall.io/crop/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "jpeg": "https://cards.scryfall.io/normal/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001"
+            }
+          },
+          {
+            "object": "card_face",
+            "name": "Howlpack Alpha",
+            "mana_cost": "",
+            "type_line": "Creature — Werewolf",
+            "oracle_text": "Each other creature you control that's a Werewolf or a Wolf gets +1/+1.\nAt the beginning of your end step, create a 2/2 green Wolf creature token.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+            "colors": [
+              "G"
+            ],
+            "color_indicator": [
+              "G"
+            ],
+            "power": "3",
+            "toughness": "3",
+            "artist": "Ryan Pancoast",
+            "artist_id": "89cc9475-dda2-4d13-bf88-54b92867a25c",
+            "illustration_id": "f78684e9-21ab-49a8-8706-013acccf9c87",
+            "image_uris": {
+              "small": "https://cards.scryfall.io/small/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "normal": "https://cards.scryfall.io/normal/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "large": "https://cards.scryfall.io/large/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "png": "https://cards.scryfall.io/png/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.png?1783941001",
+              "art_crop": "https://cards.scryfall.io/art_crop/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "border_crop": "https://cards.scryfall.io/border_crop/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001",
+              "thumb": "https://cards.scryfall.io/thumb/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "grid": "https://cards.scryfall.io/grid/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "display": "https://cards.scryfall.io/display/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "art": "https://cards.scryfall.io/art/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "crop": "https://cards.scryfall.io/crop/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.webp?1783941001",
+              "jpeg": "https://cards.scryfall.io/normal/back/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1783941001"
+            }
+          }
+        ],
+        "set": "pisd",
+        "set_name": "Innistrad Promos",
+        "collector_number": "193★",
+        "lang": "en",
+        "finishes": [
+          "foil"
+        ],
+        "promo_types": [
+          "setpromo",
+          "prerelease"
+        ],
+        "digital": false,
+        "oversized": false,
+        "oracle_id": "6e638587-30b3-4c4b-b463-fb415ea048f7",
+        "illustration_id": null,
+        "frame": "2003",
+        "frame_effects": [
+          "sunmoondfc"
+        ],
+        "border_color": "black",
+        "type_line": "Creature — Human Advisor Werewolf // Creature — Werewolf",
+        "layout": "transform",
+        "scryfall_uri": "https://scryfall.com/card/pisd/193%E2%98%85/mayor-of-avabruck-howlpack-alpha?utm_source=api",
+        "secretLairAliasEvidence": null
+      },
+      "ck": {
+        "id": 186230,
+        "sku": "PISD-193",
+        "scryfallId": "685b0777-b4e1-4c85-ad35-524024cb3a71",
+        "name": "Mayor of Avabruck // Howlpack Alpha",
+        "ckName": "Mayor of Avabruck",
+        "flavorName": "",
+        "flavorCn": "",
+        "cn": "阿瓦布镇长 // 嚎群首领",
+        "match": "mtgch_name",
+        "edition": "Promotional",
+        "variation": "Prerelease Foil",
+        "activeBuying": true,
+        "foil": true,
+        "ckUrl": "https://www.cardkingdom.com/mtg/promotional/mayor-of-avabruck-prerelease-foil",
+        "scryfallUrl": "https://scryfall.com/card/pisd/193%E2%98%85/mayor-of-avabruck-howlpack-alpha?utm_source=api",
+        "scryfallSet": "pisd",
+        "scryfallSetName": "Innistrad Promos",
+        "collectorNumber": "193★",
+        "rarity": "rare",
+        "releasedAt": "2011-09-24",
+        "finishes": [
+          "foil"
+        ],
+        "promoTypes": [
+          "setpromo",
+          "prerelease"
+        ],
+        "reserved": false,
+        "legalities": {
+          "standard": "not_legal",
+          "future": "not_legal",
+          "historic": "legal",
+          "timeless": "legal",
+          "gladiator": "legal",
+          "pioneer": "not_legal",
+          "modern": "legal",
+          "legacy": "legal",
+          "pauper": "not_legal",
+          "vintage": "legal",
+          "penny": "legal",
+          "commander": "legal",
+          "oathbreaker": "legal",
+          "standardbrawl": "not_legal",
+          "brawl": "legal",
+          "competitivebrawl": "legal",
+          "alchemy": "not_legal",
+          "paupercommander": "not_legal",
+          "duel": "legal",
+          "oldschool": "not_legal",
+          "premodern": "not_legal",
+          "predh": "not_legal",
+          "tlr": "legal"
+        },
+        "formatBucket": "modern",
+        "image": "https://cards.scryfall.io/normal/front/6/8/685b0777-b4e1-4c85-ad35-524024cb3a71.jpg?1605370722",
+        "cashUsd": 0.24,
+        "cashCny": 1.6,
+        "creditUsd": 0.31,
+        "creditCny": 2.09,
+        "qtyBuying": 15,
+        "retailUsd": 0.79,
+        "retailCny": 5.28,
+        "qtyRetail": 12,
+        "marketUsd": 1.05,
+        "marketEur": 0.68,
+        "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F57074%3Fpage%3D1",
+        "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=250791&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+        "conditions": {
+          "nm_price": "0.79",
+          "nm_qty": 0,
+          "ex_price": "0.63",
+          "ex_qty": 6,
+          "vg_price": "0.55",
+          "vg_qty": 6,
+          "g_price": "0.40",
+          "g_qty": 0
+        },
+        "search": "mayorofavabruckmayorofavabruckhowlpackalpha阿瓦布镇长嚎群首领promotionalinnistradpromospisd193pisd193prereleasefoil",
+        "cnSource": "mtgch_name"
+      },
+      "quote": {
+        "buyJpy": 30.0,
+        "retailUsd": 0.79,
+        "ckQty": 0,
+        "spreadJpy": -97.28243632,
+        "positive": false,
+        "positiveInStock": false,
+        "hareruyaCapturedAt": "2026-12-05T10:37:08+00:00",
+        "ckCapturedAt": "2026-12-10T04:20:47+00:00",
+        "quoteStatus": "historical"
+      }
+    },
+    {
+      "productId": "30704",
+      "source": {
+        "productId": "30704",
+        "name": "Beast of Burden",
+        "nameJa": "役畜",
+        "set": "ULG-P",
+        "collectorNumber": "",
+        "language": "EN",
+        "image": "https://files.hareruyamtg.com/img/goods/L/PRERE/A_BoB.jpg",
+        "sale": {},
+        "buy": {
+          "EN": 400
+        },
+        "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/30704?lang=EN",
+        "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/30704?lang=EN",
+        "capturedAt": "2026-12-05T10:37:08+00:00",
+        "retailVerified": false,
+        "source": "englishCatalog",
+        "stale": true,
+        "buyCapturedAt": "2026-12-05T10:37:08+00:00",
+        "captureError": "",
+        "variation": "【EN】【Foil】《役畜/Beast of Burden》(プレリリース)[ULG-P] 茶",
+        "foil": true,
+        "identityEvidence": {
+          "title": "【EN】【Foil】《役畜/Beast of Burden》(プレリリース)[ULG-P] 茶",
+          "language": "EN",
+          "kind": "officialListing",
+          "url": "https://www.hareruyamtg.com/ja/purchase/detail/30704?lang=EN",
+          "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=277&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=18",
+          "capturedAt": "2026-12-05T10:37:08+00:00"
+        },
+        "lastAttemptAt": "2026-12-05T10:37:08+00:00",
+        "buyStatus": "available"
+      },
+      "officialCandidates": [
+        {
+          "id": "42db4cd3-6351-498e-944a-4b93e32e1494",
+          "name": "Beast of Burden",
+          "flavor_name": null,
+          "printed_name": null,
+          "card_faces": null,
+          "set": "pulg",
+          "set_name": "Urza's Legacy Promos",
+          "collector_number": "122",
+          "lang": "en",
+          "finishes": [
+            "foil"
+          ],
+          "promo_types": [
+            "datestamped",
+            "prerelease"
+          ],
+          "digital": false,
+          "oversized": false,
+          "oracle_id": "67389ccc-dacc-4ce3-a9a2-f551a0d6e9d3",
+          "illustration_id": "e3d6044e-b020-4dcf-ad43-c4249221ad29",
+          "frame": "1997",
+          "frame_effects": null,
+          "border_color": "black",
+          "type_line": "Artifact Creature — Golem",
+          "layout": "normal",
+          "scryfall_uri": "https://scryfall.com/card/pulg/122/beast-of-burden?utm_source=api",
+          "secretLairAliasEvidence": null
+        },
+        {
+          "id": "78caa5db-cfd2-4b59-bcea-ef1e2b899506",
+          "name": "Beast of Burden",
+          "flavor_name": null,
+          "printed_name": null,
+          "card_faces": null,
+          "set": "pulg",
+          "set_name": "Urza's Legacy Promos",
+          "collector_number": "122†",
+          "lang": "en",
+          "finishes": [
+            "foil"
+          ],
+          "promo_types": [
+            "prerelease"
+          ],
+          "digital": false,
+          "oversized": false,
+          "oracle_id": "67389ccc-dacc-4ce3-a9a2-f551a0d6e9d3",
+          "illustration_id": "e3d6044e-b020-4dcf-ad43-c4249221ad29",
+          "frame": "1997",
+          "frame_effects": null,
+          "border_color": "black",
+          "type_line": "Artifact Creature — Golem",
+          "layout": "normal",
+          "scryfall_uri": "https://scryfall.com/card/pulg/122%E2%80%A0/beast-of-burden?utm_source=api",
+          "secretLairAliasEvidence": null
+        }
+      ],
+      "reason": "officialAmbiguous"
+    }
+  ]
+}

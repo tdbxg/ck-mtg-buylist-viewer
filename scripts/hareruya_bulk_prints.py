@@ -29,6 +29,7 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
     from build_hareruya_opportunities import name_key
     from hareruya_rainbow_identity import build_rainbow_split_proofs, PRINT_FIELDS
     from hareruya_surge_identity import build_surge_split_proofs
+    from hareruya_sld_star_identity import build_sld_star_proofs
     originals, foils = defaultdict(dict), defaultdict(dict)
     rainbow_records = []
     surge_records = []
@@ -36,7 +37,7 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
               'collector_number', 'finishes', 'promo_types', 'oversized')
     for card in cards:
         if card.get('set') == 'sld':
-            rainbow_records.append({k: card.get(k) for k in PRINT_FIELDS})
+            rainbow_records.append({k: card.get(k) for k in (*PRINT_FIELDS, 'digital')})
         if card.get('set') == '40k':
             surge_records.append({k: card.get(k) for k in (*PRINT_FIELDS, 'digital')})
         if (card.get('lang') != 'en' or card.get('oversized') or card.get('promo_types')
@@ -69,6 +70,7 @@ def build_ck_foil_split_proofs(cards, source='', source_at=''):
             'relation': 'sameSetNameOracleArtworkFrameAndUniqueFoilOnlyStarCollector'}
     result.update(build_rainbow_split_proofs(rainbow_records, source, source_at))
     result.update(build_surge_split_proofs(surge_records, source, source_at))
+    result.update(build_sld_star_proofs(rainbow_records, source, source_at))
     return result
 
 
@@ -77,6 +79,7 @@ def repair_ck_foil_split(card, proofs):
     from build_hareruya_opportunities import name_key, number, NON_ENGLISH
     from hareruya_rainbow_identity import METHOD as RAINBOW_METHOD, ck_rainbow_source_matches
     from hareruya_surge_identity import METHOD as SURGE_METHOD, ck_surge_source_matches
+    from hareruya_sld_star_identity import METHOD as SLD_STAR_METHOD, ck_sld_star_source_matches
     proof = proofs.get(card.get('scryfallId'))
     if not proof or card.get('foil') is not True:
         return card
@@ -85,8 +88,9 @@ def repair_ck_foil_split(card, proofs):
     rebuilt = build_ck_foil_split_proofs(iter([original, target]), proof.get('source', ''), proof.get('sourceUpdatedAt', ''))
     if rebuilt.get(original.get('id')) != proof:
         return card
-    if proof.get('method') == SURGE_METHOD:
-        if not ck_surge_source_matches(card, proof):
+    if proof.get('method') in (SURGE_METHOD, SLD_STAR_METHOD):
+        matches = ck_sld_star_source_matches if proof['method'] == SLD_STAR_METHOD else ck_surge_source_matches
+        if not matches(card, proof):
             return card
         return {**card, 'sourceScryfallId': original['id'],
                 'sourceCollectorNumber': card['collectorNumber'], 'sourceScryfallSet': card['scryfallSet'],
@@ -177,6 +181,8 @@ def build_proofs(cards, hareruya, at, source, source_at):
                                             build_category_set_names, with_category_set_name)
     from hareruya_surge_identity import (METHOD as SURGE_METHOD, hareruya_surge_evidence,
                                         surge_resolution_key)
+    from hareruya_sld_star_identity import (METHOD as SLD_STAR_METHOD, hareruya_sld_star_evidence,
+                                            sld_star_resolution_key)
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     category_targets = []
@@ -226,6 +232,7 @@ def build_proofs(cards, hareruya, at, source, source_at):
                 targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
     need_surge_catalog = any(code == '40k' for _, code in wanted)
+    need_sld_catalog = any(code == 'sld' for _, code in wanted)
     official_set_names = set()
     named_treatment_groups = defaultdict(set)
     for card in with_secret_lair_aliases(cards, alias_targets):
@@ -239,7 +246,7 @@ def build_proofs(cards, hareruya, at, source, source_at):
         if card.get("lang") != "en":
             continue
         keys = {(key, card.get("set")) for key in card_name_keys(card)} & wanted
-        if not keys and not (need_surge_catalog and card.get('set') == '40k'):
+        if not keys and not (need_surge_catalog and card.get('set') == '40k') and not (need_sld_catalog and card.get('set') == 'sld'):
             continue
         exact = {k:card.get(k) for k in FIELDS}
         exact["promo_types"] = card.get("promo_types") or []
@@ -260,6 +267,7 @@ def build_proofs(cards, hareruya, at, source, source_at):
     split_proofs = build_ck_foil_split_proofs(iter(identities.values()), source, source_at)
     rainbow_by_number = defaultdict(list)
     surge_by_number = defaultdict(list)
+    sld_star_by_number = defaultdict(list)
     for source_id, proof in split_proofs.items():
         identities[source_id]['ckFoilSplitEvidence'] = proof
         if proof['method'] == RAINBOW_METHOD:
@@ -268,11 +276,22 @@ def build_proofs(cards, hareruya, at, source, source_at):
         elif proof['method'] == SURGE_METHOD:
             surge_by_number[number(proof['sourceIdentity']['collector_number'])].append(proof)
             identities[proof['targetIdentity']['id']]['hareruyaSurgeSplitEvidence'] = proof
+        elif proof['method'] == SLD_STAR_METHOD:
+            sld_star_by_number[number(proof['sourceIdentity']['collector_number'])].append(proof)
+            identities[proof['targetIdentity']['id']]['hareruyaSLDStarSplitEvidence'] = proof
     for row, code, finish in targets:
         key = resolution_key(row, code, finish)
         resolutions[key] = {"source":source, "sourceUpdatedAt":source_at, "acquiredAt":at,
                             "checkedAt":source_at, "complete":True, "method":"officialDefaultCardsBulk",
                             "cards":list(groups[(name_key(row.get("name")), code)].values())}
+        if code == 'sld' and any(hareruya_sld_star_evidence(row, proof)
+                for proof in sld_star_by_number.get(number(row.get('collectorNumber')), [])):
+            resolutions[sld_star_resolution_key(row)] = {
+                'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+                'checkedAt': source_at, 'complete': True, 'method': 'completeSLDNumberStarGroup',
+                'cards': [c for c in identities.values() if c['set'] == 'sld'
+                          and number(c['collector_number']) in
+                          (number(row['collectorNumber']), number(row['collectorNumber']) + '*')]}
         if code == 'sld' and finish == 'foil' and any(
                 hareruya_rainbow_evidence(row, proof)
                 for proof in rainbow_by_number.get(number(row.get('collectorNumber')), [])):

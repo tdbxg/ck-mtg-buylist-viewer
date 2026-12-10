@@ -30,6 +30,8 @@ from hareruya_category_identity import (CATEGORIES, TARGET_SETS, SOURCE_FIELDS a
     ck_category_finish, category_number, build_category_set_names, with_category_set_name)
 from hareruya_surge_identity import (METHOD as SURGE_METHOD, hareruya_surge_evidence,
     revalidate_hareruya_surge_evidence, ck_surge_pair_matches)
+from hareruya_sld_star_identity import (METHOD as SLD_STAR_METHOD, hareruya_sld_star_evidence,
+    revalidate_hareruya_sld_star_evidence, ck_sld_star_pair_matches, sld_star_target)
 from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key, hareruya_identity
@@ -223,6 +225,9 @@ def key(sid, foil, lang, finish=None):
 
 def ck_finish_from_reference(row, reference=None):
     reference = reference or {}
+    if reference.get('sldStarSplitProof'):
+        proof = reference['sldStarSplitProof']
+        return proof['finish'] if ck_sld_star_pair_matches(row, proof) else None
     if reference.get('rainbowSplitProof'):
         return 'foil' if ck_rainbow_pair_matches(row, reference['rainbowSplitProof']) else None
     if reference.get('surgeSplitProof'):
@@ -477,6 +482,9 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
                 if card.get('set') == 'sld' and 'rainbowfoil' in (card.get('promo_types') or []):
                     references[card['id']]['rainbowPrint'] = {k: card.get(k) for k in
                         ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types')}
+                if sld_star_target(card):
+                    references[card['id']]['sldStarPrint'] = {k: card.get(k) for k in
+                        ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types')}
                 if card.get('set') == '40k' and 'surgefoil' in (card.get('promo_types') or []):
                     references[card['id']]['surgePrint'] = {k: card.get(k) for k in
                         ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types')}
@@ -521,6 +529,8 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
             references[target['id']]['rainbowSplitProof'] = proof
         elif proof['method'] == SURGE_METHOD and target['id'] in references:
             references[target['id']]['surgeSplitProof'] = proof
+        elif proof['method'] == SLD_STAR_METHOD and target['id'] in references:
+            references[target['id']]['sldStarSplitProof'] = proof
     return references
 
 
@@ -551,13 +561,18 @@ def treatment_matches_identity(row, references):
             return False
     rainbow = row.get('hareruyaIdentityRepairEvidence')
     if rainbow:
+        star = (rainbow.get('proof') or {}).get('method') == SLD_STAR_METHOD
         surge = (rainbow.get('proof') or {}).get('method') == SURGE_METHOD
-        current = references.get(row.get('scryfallId'), {}).get('surgeSplitProof' if surge else 'rainbowSplitProof')
-        revalidate = revalidate_hareruya_surge_evidence if surge else revalidate_hareruya_rainbow_evidence
+        current = references.get(row.get('scryfallId'), {}).get('sldStarSplitProof' if star else 'surgeSplitProof' if surge else 'rainbowSplitProof')
+        revalidate = revalidate_hareruya_sld_star_evidence if star else revalidate_hareruya_surge_evidence if surge else revalidate_hareruya_rainbow_evidence
         return bool(current and revalidate(rainbow, current)
-                    and rainbow['scryfallId'] == row.get('scryfallId') and finish == ('surgefoil' if surge else 'foil')
+                    and rainbow['scryfallId'] == row.get('scryfallId') and finish == (current['finish'] if star else 'surgefoil' if surge else 'foil')
                     and str(row.get('set') or '').lower() == current['targetIdentity']['set']
                     and number(row.get('collectorNumber')) == number(current['targetIdentity']['collector_number']))
+    # A forged generic-foil flag cannot erase the independent actual galaxy /
+    # etched / dossier identity or replace its complete numbered-pair proof.
+    if row.get('store') == 'hareruya' and references.get(row.get('scryfallId'), {}).get('sldStarPrint'):
+        return False
     rainbow_print = (references.get(row.get('scryfallId'), {}).get('rainbowPrint')
                      or references.get(row.get('scryfallId'), {}).get('surgePrint'))
     if row.get('store') == 'hareruya' and rainbow_print:
@@ -714,19 +729,20 @@ def current_category_source_matches(row, evidence):
 
 def current_rainbow_source_matches(row, evidence):
     saved = (evidence or {}).get('hareruyaIdentityRepairEvidence')
+    star = ((saved or {}).get('proof') or {}).get('method') == SLD_STAR_METHOD
     surge = ((saved or {}).get('proof') or {}).get('method') == SURGE_METHOD
-    rebuild = hareruya_surge_evidence if surge else hareruya_rainbow_evidence
+    rebuild = hareruya_sld_star_evidence if star else hareruya_surge_evidence if surge else hareruya_rainbow_evidence
     return bool(isinstance(saved, dict)
                 and {k: row.get(k) for k in RAINBOW_SOURCE_FIELDS} == saved.get('sourceRow')
                 and rebuild(row, saved.get('proof')) == saved
                 and evidence.get('scryfallId') == saved.get('scryfallId')
-                and evidence.get('finish') == ('surgefoil' if surge else 'foil'))
+                and evidence.get('finish') == (saved['proof']['finish'] if star else 'surgefoil' if surge else 'foil'))
 
 
 def rainbow_source_evidence_required(row, evidence):
     if not evidence:
         return False
-    if evidence.get('hareruyaIdentityRepairEvidence') or (evidence.get('ckIdentityRepairEvidence') or {}).get('method') in (RAINBOW_METHOD, SURGE_METHOD):
+    if evidence.get('hareruyaIdentityRepairEvidence') or (evidence.get('ckIdentityRepairEvidence') or {}).get('method') in (RAINBOW_METHOD, SURGE_METHOD, SLD_STAR_METHOD):
         return True
     if str(evidence.get('set') or '').lower() == 'sld' and re.fullmatch(r'\d+[★*]', str(evidence.get('collectorNumber') or '')):
         expected = (('sld', number(evidence['collectorNumber']), evidence.get('finish')), '')
@@ -998,9 +1014,10 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             row['promoEvidence'] = complete_promo_evidence(row, references)
         elif row.get('identityResolved') and row.get('hareruyaIdentityRepairEvidence'):
             saved = row['hareruyaIdentityRepairEvidence']
+            star = saved['proof']['method'] == SLD_STAR_METHOD
             surge = saved['proof']['method'] == SURGE_METHOD
-            current = references[row['scryfallId']]['surgeSplitProof' if surge else 'rainbowSplitProof']
-            rebuild = hareruya_surge_evidence if surge else hareruya_rainbow_evidence
+            current = references[row['scryfallId']]['sldStarSplitProof' if star else 'surgeSplitProof' if surge else 'rainbowSplitProof']
+            rebuild = hareruya_sld_star_evidence if star else hareruya_surge_evidence if surge else hareruya_rainbow_evidence
             row['hareruyaIdentityRepairEvidence'] = rebuild(saved['sourceRow'], current)
     usd_jpy = float(fx['rates']['JPY']); jpy_cny = float(hr['meta']['jpyCny'])
     cards = {}; buys = defaultdict(list); sales = defaultdict(list); quote_ids = set()

@@ -34,6 +34,8 @@ from hareruya_category_identity import (category_descriptor, resolve_hareruya_ca
     category_pair_evidence, category_number, ck_category_key, category_name_row)
 from hareruya_surge_identity import (resolve_hareruya_surge, hareruya_surge_evidence,
                                     ck_surge_pair_matches)
+from hareruya_sld_star_identity import (resolve_hareruya_sld_star, hareruya_sld_star_evidence,
+                                       ck_sld_star_pair_matches, sld_star_target)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -209,6 +211,10 @@ def hareruya_identity(row, resolutions=None, at=None):
     if raw_set in ('DBL-MID', 'DBL-VOW'):
         if not collector.isdigit() or not (1 <= int(collector) <= 267 if raw_set == 'DBL-MID' else 268 <= int(collector) <= 534):
             return None, 'identityMismatch'
+    if code == 'sld':
+        repaired = resolve_hareruya_sld_star(row, resolutions, at)
+        if repaired is not None:
+            return repaired
     if code == 'sld' and finish == 'foil':
         repaired = resolve_hareruya_rainbow(row, resolutions, at)
         if repaired is not None:
@@ -221,6 +227,9 @@ def hareruya_identity(row, resolutions=None, at=None):
 
 
 def ck_key(row, exact=None):
+    star = (exact or {}).get('hareruyaSLDStarSplitEvidence')
+    if star:
+        return ('sld', number(row.get('collectorNumber')), star['finish'] if ck_sld_star_pair_matches(row, star) else None)
     category = ck_category_key(row, exact)
     if category:
         return category
@@ -396,6 +405,13 @@ def valid_print(row, card, identity, exact):
         evidence = hareruya_surge_evidence(row, surge)
         if not evidence or evidence['scryfallId'] != card['scryfallId']:
             return False
+    star = exact.get('hareruyaSLDStarSplitEvidence')
+    if sld_star_target(exact) and not star:
+        return False
+    if star:
+        evidence = hareruya_sld_star_evidence(row, star)
+        return bool(evidence and evidence['scryfallId'] == card['scryfallId']
+                    and evidence['finish'] == identity[2] and ck_sld_star_pair_matches(card, star))
     if hareruya_promo_descriptor(row):
         proof = promo_pair_evidence(row, card, exact)
         return bool(proof and proof['finish'] == identity[2])
@@ -536,6 +552,10 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
                 rows[-1]['identityMethod'] = 'explicitSourceCategoryPhysicalPrint'
             rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
             surge = hareruya_surge_evidence(row, exact.get('hareruyaSurgeSplitEvidence'))
+            star = hareruya_sld_star_evidence(row, exact.get('hareruyaSLDStarSplitEvidence'))
+            if star:
+                rows[-1]['hareruyaIdentityRepairEvidence'] = star
+                rows[-1]['identityMethod'] = 'explicitSLDTreatmentStarSplit'
             if surge:
                 rows[-1]['hareruyaIdentityRepairEvidence'] = surge
                 rows[-1]['identityMethod'] = 'explicit40KSurgeFoilStarSplit'
@@ -610,6 +630,9 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "scryfallUrl": exact.get("scryfall_uri", "")})
         rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
         surge = hareruya_surge_evidence(row, exact.get('hareruyaSurgeSplitEvidence'))
+        star = hareruya_sld_star_evidence(row, exact.get('hareruyaSLDStarSplitEvidence'))
+        if star:
+            items[-1]['hareruyaIdentityRepairEvidence'] = star
         if surge:
             items[-1]['hareruyaIdentityRepairEvidence'] = surge
         if rainbow:
@@ -729,7 +752,7 @@ def refresh_resolutions(hareruya, metadata, resolutions, identities, at, limit, 
                 raise ValueError("invalid exact-print search response")
             cards = []
             for card in response["data"]:
-                exact = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")}
+                exact = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "digital", "card_faces", "image_uris", "scryfall_uri")}
                 exact["promo_types"] = card.get("promo_types") or []
                 cards.append(exact)
             return key, {"query": query, "source": url, "checkedAt": iso_now(), "complete": response.get("has_more") is False, "cards": cards}, None
@@ -838,7 +861,7 @@ def refresh(ck_path=None, fx_path=None, no_network=False, resolution_limit=120, 
                 response = fetch_json(COLLECTION_URL, {"identifiers": [{"id": sid} for sid in batch]})
                 for card in response.get("data", []):
                     if card.get("id") in batch:
-                        identities[card["id"]] = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")}
+                        identities[card["id"]] = {k: card.get(k) for k in ("id", "name", "flavor_name", "printed_name", "oracle_id", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "digital", "card_faces", "image_uris", "scryfall_uri")}
                         identities[card["id"]]["promo_types"] = card.get("promo_types") or []
                 write_json(IDENTITIES, identities, zipped=True)
                 time.sleep(0.12)
