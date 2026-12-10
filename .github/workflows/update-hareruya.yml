@@ -55,7 +55,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
@@ -104,11 +104,27 @@ jobs:
           if [ "$CATALOG_UNFINISHED_ONLY" = true ]; then
             CATALOG_ARGS+=(--catalog-unfinished-only)
           fi
+          echo 'capture_started=true' >> "$GITHUB_OUTPUT"
           if [ "$CATALOG_ONLY" = true ]; then
             python scripts/refresh_hareruya.py --detail-limit 0 --workers 1 --retail-limit 0 "${CATALOG_ARGS[@]}"
           else
             python scripts/refresh_hareruya.py --detail-limit "$DETAIL_LIMIT" --workers 3 --retail-limit 12 "${CATALOG_ARGS[@]}"
           fi
+      - name: Archive completed manual catalog checkpoint
+        id: catalog_checkpoint
+        if: always() && !cancelled() && inputs.catalog_only == true && inputs.identity_only != true && steps.storage_prepare.outcome == 'success' && steps.prices.outputs.capture_started == 'true' && (steps.prices.outcome == 'success' || steps.prices.outcome == 'failure')
+        run: python scripts/hareruya_storage.py archive --receipt .cache/hareruya-storage/capture-checkpoint-receipt.json
+      - name: Preserve manual catalog checkpoint before derived builds
+        if: always() && !cancelled() && steps.catalog_checkpoint.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hareruya-catalog-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            hareruya_prices.json.gz
+            .cache/hareruya-storage/capture-checkpoint-receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
       - name: Verify English product identities and sale stock
         id: versions
         if: inputs.identity_only != true && inputs.catalog_only != true

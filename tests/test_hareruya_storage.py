@@ -163,7 +163,7 @@ class HareruyaStorageTests(unittest.TestCase):
         prepare = next(s for s in steps if 'id: storage_prepare' in s)
         archive = next(s for s in steps if 'id: storage_archive' in s)
         publish = next(s for s in steps if 'id: publish' in s)
-        artifact = next(s for s in steps if 'actions/upload-artifact@' in s)
+        artifact = next(s for s in steps if 'name: Preserve public capture after failure' in s)
         self.assertNotIn('if:', prepare)
         self.assertNotIn('identity_only', archive)
         self.assertNotIn('catalog_only', archive)
@@ -176,6 +176,18 @@ class HareruyaStorageTests(unittest.TestCase):
         self.assertIn('if: failure()', artifact)
         artifact_paths = artifact.split('path: |\n', 1)[1].split('          include-hidden-files:', 1)[0]
         self.assertEqual(artifact_paths.split(), ['hareruya_prices.json.gz', '.cache/hareruya-storage/storage-receipt.json'])
+        checkpoint = next(s for s in steps if 'id: catalog_checkpoint' in s)
+        checkpoint_upload = next(s for s in steps if 'name: Preserve manual catalog checkpoint before derived builds' in s)
+        derived = next(s for s in steps if 'id: opportunities' in s)
+        for guard in ('inputs.catalog_only == true', 'inputs.identity_only != true',
+                      "steps.prices.outputs.capture_started == 'true'", '!cancelled()'):
+            self.assertIn(guard, checkpoint)
+        self.assertLess(steps.index(checkpoint), steps.index(checkpoint_upload))
+        self.assertLess(steps.index(checkpoint_upload), steps.index(derived))
+        self.assertIn("steps.catalog_checkpoint.outcome == 'success'", checkpoint_upload)
+        self.assertIn('retention-days: 1', checkpoint_upload)
+        checkpoint_paths = checkpoint_upload.split('path: |\n', 1)[1].split('          include-hidden-files:', 1)[0]
+        self.assertEqual(checkpoint_paths.split(), ['hareruya_prices.json.gz', '.cache/hareruya-storage/capture-checkpoint-receipt.json'])
         ck = (ROOT / '.github/workflows/update-buylist.yml').read_text()
         self.assertIn('python scripts/hareruya_storage.py prepare', ck)
         self.assertNotIn('hareruya_storage.py archive', ck, 'CK does not modify shared raw prices')
