@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from hareruya_promo_identity import (hareruya_promo_descriptor, official_promo_type,
     promo_resolution_key, resolve_hareruya_promo, ck_promo_evidence,
-    promo_pair_evidence, revalidate_promo_evidence)
+    promo_pair_evidence, revalidate_promo_evidence, OFFICIAL_NAME_FIELDS)
 from hareruya_bulk_prints import build_proofs
 from build_hareruya_opportunities import (compact_retail, build_catalog, build_feed, hareruya_identity)
 
@@ -155,6 +155,86 @@ class PromoIdentityTests(unittest.TestCase):
             self.assertEqual(catalog['items'][0]['matchStatus'], 'verified')
             self.assertEqual(feed['items'][0]['promoType'], 'promopack')
             self.assertEqual(feed['items'][0]['finish'], 'foil' if foil else 'nonfoil')
+
+    def double_face_fixture(self):
+        front, back = "Clive, Ifrit's Dominant", 'Ifrit, Warden of Inferno'
+        full_name = front + ' // ' + back
+        exact = {**self.exact, 'id': '421d443c-bd4c-4768-b801-5241f6b2658b',
+                 'name': full_name, 'set': 'pfin', 'collector_number': '133s',
+                 'promo_types': ['prerelease', 'datestamped', 'universesbeyond'],
+                 'layout': 'transform', 'type_line': 'Legendary Creature — Human Warrior // Legendary Creature — Avatar',
+                 'card_faces': [{'name': front}, {'name': back}]}
+        source = {**self.row, 'productId': '179550', 'name': full_name, 'set': 'FIN', 'collectorNumber': '133',
+                  'variation': f'【EN】【Foil】(133)■プレリリース■《イフリートのドミナント、クライヴ/{front}》/《火の召喚獣、イフリート/{back}》[FIN] 赤R'}
+        ck = {**self.ck, 'sku': 'PFIN-0133A', 'scryfallId': exact['id'], 'name': full_name,
+              'ckName': front, 'scryfallSet': 'pfin', 'collectorNumber': '133s'}
+        return source, ck, exact
+
+    def test_double_face_promo_keeps_face_names_in_saved_official_evidence(self):
+        source, ck, exact = self.double_face_fixture()
+        proof = promo_pair_evidence(source, ck, exact)
+        self.assertEqual(proof['official']['card_faces'], exact['card_faces'])
+        self.assertEqual(proof['ck']['ckName'], "Clive, Ifrit's Dominant")
+        self.assertTrue(revalidate_promo_evidence(proof, exact))
+        self.assertTrue(revalidate_promo_evidence(proof, proof['official']))
+        self.assertIsNone(promo_pair_evidence(source, {**ck, 'ckName': 'Another Card'}, exact))
+
+    def test_legacy_double_face_proof_needs_independent_full_record(self):
+        source, ck, exact = self.double_face_fixture()
+        proof = promo_pair_evidence(source, ck, exact)
+        legacy = copy.deepcopy(proof)
+        for field in OFFICIAL_NAME_FIELDS:
+            legacy['official'].pop(field)
+        original = copy.deepcopy(legacy)
+        self.assertFalse(revalidate_promo_evidence(legacy, legacy['official']))
+        self.assertTrue(revalidate_promo_evidence(legacy, exact))
+        self.assertEqual(legacy, original)
+        for changed in ({'set': 'fin'}, {'collector_number': '133'}, {'lang': 'ja'},
+                        {'promo_types': []}, {'id': 'other-physical-print'}, {'finishes': ['nonfoil']}):
+            self.assertFalse(revalidate_promo_evidence(legacy, {**exact, **changed}))
+        tampered = copy.deepcopy(legacy)
+        tampered['hareruya']['collectorNumber'] = '134'
+        self.assertFalse(revalidate_promo_evidence(tampered, exact))
+        tampered = copy.deepcopy(legacy)
+        tampered['official']['oversized'] = None
+        self.assertFalse(revalidate_promo_evidence(tampered, exact))
+        tampered = copy.deepcopy(legacy)
+        tampered['official'].pop('promo_types')
+        self.assertFalse(revalidate_promo_evidence(tampered, exact))
+
+    def test_present_name_fields_cannot_be_ignored_by_legacy_compatibility(self):
+        source, ck, exact = self.double_face_fixture()
+        proof = promo_pair_evidence(source, ck, exact)
+        for field, wrong in (('card_faces', [{'name': 'Another Card'}]),
+                             ('printed_name', 'Another Card'), ('flavor_name', 'Another Card'),
+                             ('layout', 'normal'), ('type_line', 'Token'),
+                             ('attraction_lights', [2, 4, 6]),
+                             ('secretLairAliasEvidence', {'name': 'Another Card'})):
+            tampered = copy.deepcopy(proof)
+            tampered['official'][field] = wrong
+            self.assertFalse(revalidate_promo_evidence(tampered, exact))
+        tampered = copy.deepcopy(proof)
+        tampered['official']['unexpectedVerifiedFlag'] = True
+        self.assertFalse(revalidate_promo_evidence(tampered, exact))
+
+    def test_adventure_front_name_keeps_both_official_faces(self):
+        front, back = 'Carnivorous Cultivator', 'Enroot'
+        exact = {**self.exact, 'id': 'c914af64-4d68-4286-9c7d-d3083da4cb17',
+                 'name': front + ' // ' + back, 'set': 'pfra', 'collector_number': '100p',
+                 'finishes': ['nonfoil', 'foil'], 'promo_types': ['promopack', 'stamped'],
+                 'layout': 'adventure', 'card_faces': [{'name': front}, {'name': back}]}
+        row = {**self.row, 'name': front, 'set': 'FRA', 'collectorNumber': '100', 'foil': False,
+               'variation': f'【EN】(100)■プロモスタンプ付■《人喰い植物の耕作者/{front}》[FRA] 緑R'}
+        ck = {**self.ck, 'sku': 'FRA-0100P', 'scryfallId': exact['id'], 'name': exact['name'],
+              'ckName': front, 'foil': False, 'variation': 'Promo Pack', 'edition': 'Promo Pack',
+              'scryfallSet': 'pfra', 'collectorNumber': '100p'}
+        proof = promo_pair_evidence(row, ck, exact)
+        self.assertTrue(revalidate_promo_evidence(proof, proof['official']))
+        legacy = copy.deepcopy(proof)
+        for field in OFFICIAL_NAME_FIELDS:
+            legacy['official'].pop(field)
+        self.assertFalse(revalidate_promo_evidence(legacy, legacy['official']))
+        self.assertTrue(revalidate_promo_evidence(legacy, exact))
 
 
 if __name__ == '__main__':

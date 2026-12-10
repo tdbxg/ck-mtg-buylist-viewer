@@ -84,3 +84,25 @@ class PromoMarketTests(unittest.TestCase):
                     data['hareruya_opportunity_catalog.json.gz']['items'][0].pop('promoEvidence')
                     if mode == 'missing_proof_and_marker': raw['variation'] = raw['variation'].replace('■プレリリース■', '')
                 self.assertEqual(self.routes(data, official), [])
+
+    def test_legacy_double_faced_proof_is_rechecked_with_full_current_official_names(self):
+        data, official = self.fixture()
+        raw = data['hareruya_prices_light.json.gz']['items'][0]
+        original_name = raw['name']
+        full_name = original_name + ' // Other Side'
+        official[0].update(name=full_name, card_faces=[{'name':original_name}, {'name':'Other Side'}])
+        raw.update(name=full_name, variation=raw['variation'].replace(original_name, full_name))
+        for name in ('data.json.gz', 'hareruya_ck_retail.json.gz'):
+            data[name]['cards'][0].update(name=full_name, ckName=original_name)
+        proof = promo_pair_evidence(raw, data['data.json.gz']['cards'][0], official[0])
+        self.assertIsNotNone(proof)
+        for field in ('card_faces', 'printed_name', 'flavor_name', 'layout', 'type_line',
+                      'attraction_lights', 'secretLairAliasEvidence'):
+            proof['official'].pop(field, None)
+        data['hareruya_opportunity_catalog.json.gz']['items'][0].update(name=full_name, promoEvidence=proof)
+        rows = self.routes(data, official)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['sale']['originalPrice'], rows[0]['sale']['quantity']), (22, 3))
+        for side in ('sale','buy'):
+            self.assertEqual(rows[0][side]['promoEvidence']['official']['card_faces'], official[0]['card_faces'])
+        self.assertEqual(self.routes(data, []), [])

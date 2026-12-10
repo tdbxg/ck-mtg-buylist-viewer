@@ -432,7 +432,7 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=()):
                 if card['id'] in treatment_sids or set(card.get('promo_types') or []) & {'planeswalkerdeck', 'prerelease', 'promopack'}:
                     references[card['id']]['treatmentPrint'] = {k: card.get(k) for k in
                         ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types',
-                         'oversized', 'printed_name', 'flavor_name', 'card_faces', 'layout', 'type_line', 'attraction_lights')}
+                         'oversized', 'printed_name', 'flavor_name', 'card_faces', 'layout', 'type_line', 'attraction_lights', 'secretLairAliasEvidence')}
                 token_evidence = token_print_evidence(card)
                 if token_evidence:
                     references[card['id']]['tokenEvidence'] = token_evidence
@@ -561,10 +561,20 @@ def current_special_source_matches(row, evidence):
 
 def current_promo_source_matches(row, evidence):
     promo = (evidence or {}).get('promoEvidence')
-    return bool(promo and revalidate_promo_evidence(promo, promo.get('official'))
+    # Bind the current shop record here; the complete current official archive
+    # is loaded later. Older saved projections omit face names and cannot be
+    # used as their own authority for validating double-faced products.
+    return bool(isinstance(promo, dict) and isinstance(promo.get('hareruya'), dict)
                 and {k: row.get(k) for k in PROMO_SOURCE_FIELDS} == promo['hareruya']
-                and evidence.get('scryfallId') == promo['scryfallId']
-                and evidence.get('finish') == promo['finish'])
+                and evidence.get('scryfallId') and evidence.get('scryfallId') == promo.get('scryfallId')
+                and evidence.get('finish') in ('foil', 'nonfoil') and evidence.get('finish') == promo.get('finish'))
+
+
+def complete_promo_evidence(row, references):
+    evidence = row.get('promoEvidence')
+    exact = references.get(row.get('scryfallId'), {}).get('treatmentPrint')
+    if not evidence or not exact or not treatment_matches_identity(row, references): return None
+    return promo_pair_evidence(evidence['hareruya'], evidence['ck'], exact)
 
 
 def raw_records(hr, cr, matched, compare, catalog, extra):
@@ -809,6 +819,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             row['sourceScryfallId'] = row.pop('scryfallId', None)
             row.update(identityResolved=False, matchStatus='identityNameMismatch')
             identity_mismatches += 1
+        elif row.get('identityResolved') and row.get('promoEvidence'):
+            row['promoEvidence'] = complete_promo_evidence(row, references)
     usd_jpy = float(fx['rates']['JPY']); jpy_cny = float(hr['meta']['jpyCny'])
     cards = {}; buys = defaultdict(list); sales = defaultdict(list); quote_ids = set()
     def add_card(row, identity):
@@ -864,6 +876,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         if not treatment_matches_identity(proof, references): continue
         identity = key(proof['scryfallId'], proof['finish'] == 'foil', 'EN', proof['finish'])
         source = normalize({**proof, 'sourceProductId': pid, 'sourceCn': row.get('cn'), 'foil': proof['finish'] == 'foil', 'condition': 'NM', 'conditionBasis': 'Explicit NM retail table'})
+        if source.get('promoEvidence'): source['promoEvidence'] = complete_promo_evidence(source, references)
         card = add_card(source, identity)
         sales[identity].append(make_offer(card, 'hareruya', price, row.get('saleCapturedAt'), row.get('saleUrl'),
                             quantity=(row.get('saleStock') or {}).get('EN', {}).get('NM'), failed=bool(row.get('saleCaptureError')), source=source))

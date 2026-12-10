@@ -13,7 +13,10 @@ PROMOS = {
                  'ckVariation': 'Promo Pack',
                  'allowed': {'promopack', 'stamped', 'setpromo', 'universesbeyond'}},
 }
-OFFICIAL_FIELDS = ('id', 'name', 'lang', 'set', 'collector_number', 'finishes', 'promo_types', 'oversized')
+OFFICIAL_NAME_FIELDS = ('card_faces', 'printed_name', 'flavor_name', 'layout', 'type_line',
+                        'attraction_lights', 'secretLairAliasEvidence')
+OFFICIAL_FIELDS = ('id', 'name', 'lang', 'set', 'collector_number', 'finishes', 'promo_types',
+                   'oversized', *OFFICIAL_NAME_FIELDS)
 CK_FIELDS = ('sku', 'scryfallId', 'scryfallSet', 'collectorNumber', 'name', 'ckName',
              'variation', 'edition', 'foil')
 SOURCE_FIELDS = ('productId', 'name', 'language', 'variation', 'set', 'collectorNumber', 'foil')
@@ -135,8 +138,19 @@ def promo_pair_evidence(row, card, exact):
 
 
 def revalidate_promo_evidence(evidence, exact):
-    """Consumers re-check the proof against their own catalog record."""
+    """Re-check against an independently loaded complete catalog record.
+
+    Older proofs omitted name evidence, especially the individual names of
+    double-faced cards. Such missing fields may be supplied only by ``exact``;
+    every old identity/source field and every present name field still agrees.
+    An incomplete saved projection cannot establish a missing face-name alias.
+    """
     if not isinstance(evidence, dict):
         return False
     rebuilt = promo_pair_evidence(evidence.get('hareruya') or {}, evidence.get('ck') or {}, exact)
-    return rebuilt is not None and rebuilt == evidence
+    if rebuilt is None or not isinstance(evidence.get('official'), dict):
+        return False
+    missing_names = set(OFFICIAL_NAME_FIELDS) - evidence['official'].keys()
+    comparable = {**rebuilt, 'official': {key: value for key, value in rebuilt['official'].items()
+                                         if key not in missing_names}}
+    return comparable == evidence
