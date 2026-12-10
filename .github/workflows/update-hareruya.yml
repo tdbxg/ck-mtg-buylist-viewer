@@ -101,7 +101,7 @@ jobs:
         run: python scripts/refresh_hareruya_retail.py --limit 240 --workers 2 --max-seconds 240
       - name: Collect official public X announcements
         id: social
-        if: always() && inputs.identity_only != true && inputs.catalog_only != true && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11,41 * * * *')
+        if: always() && !cancelled() && inputs.identity_only != true && inputs.catalog_only != true && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11,41 * * * *')
         continue-on-error: true
         env:
           FORCE_X: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
@@ -119,20 +119,20 @@ jobs:
           PY
       - name: Maintain CK retail to Hareruya EN NM opportunities
         id: opportunities
-        if: always()
+        if: always() && !cancelled()
         continue-on-error: true
         run: python scripts/build_hareruya_opportunities.py
       - name: Resolve Chinese names for Hareruya rows
         id: cn
-        if: always()
+        if: always() && !cancelled()
         run: python scripts/add_hareruya_cn.py
       - name: Build compact front-end payloads
         id: frontend
-        if: always()
+        if: always() && !cancelled()
         run: python scripts/build_hareruya_frontend_payload.py
       - name: Refresh Card Rush buy list
         id: cardrush
-        if: always() && inputs.identity_only != true && inputs.catalog_only != true
+        if: always() && !cancelled() && inputs.identity_only != true && inputs.catalog_only != true
         continue-on-error: true
         run: |
           python - <<'PY'
@@ -148,18 +148,18 @@ jobs:
           PY
       - name: Update additional Japanese stores
         id: japan_collect
-        if: always() && inputs.identity_only != true && inputs.catalog_only != true
+        if: always() && !cancelled() && inputs.identity_only != true && inputs.catalog_only != true
         continue-on-error: true
         run: python scripts/collect_japan_shops.py
       - name: Build cross-store spreads
         id: japan_market
-        if: always()
+        if: always() && !cancelled()
         continue-on-error: true
         run: |
           python scripts/build_japan_market.py
       - name: Validate retained snapshot
         id: validate
-        if: always()
+        if: always() && !cancelled()
         run: |
           python scripts/build_hareruya_opportunities.py --validate
           python - <<'PY'
@@ -195,7 +195,7 @@ jobs:
           assert light['meta']['generatedAt'] == data['meta']['generatedAt']
           PY
       - name: Publish snapshots and capture status
-        if: always() && steps.validate.outcome == 'success' && steps.tests.outcome == 'success'
+        if: always() && !cancelled() && steps.validate.outcome == 'success' && steps.tests.outcome == 'success'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

@@ -58,6 +58,7 @@ class FoilSplitMarketTests(unittest.TestCase):
         self.assertEqual(row['sale']['capturedAt'], '2026-12-04T01:00:00Z')
         self.assertEqual(row['sale']['sourceScryfallId'], 'old-nonfoil')
         self.assertTrue(row['sale']['ckIdentityRepairEvidence'])
+        self.assertRegex(row['sale']['ckIdentityRepairEvidence']['source'], r'^sha256:[0-9a-f]{64}$')
         self.assertEqual(data, before)
 
     def test_missing_or_ambiguous_official_foil_relationship_does_not_create_cloud_spread(self):

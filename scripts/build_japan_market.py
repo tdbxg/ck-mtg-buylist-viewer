@@ -723,7 +723,13 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     # Old CK foil SKUs can retain the nonfoil SID after the reference catalog
     # splits a star-number foil into its own physical printing. Use the same
     # complete-catalog proof as the Hareruya join; never strip stars globally.
-    foil_split_proofs = build_ck_foil_split_proofs(read_cards(path)) if path.exists() else {}
+    foil_split_proofs = {}
+    if path.exists():
+        digest = hashlib.sha256()
+        with path.open('rb') as catalog_stream:
+            for chunk in iter(lambda: catalog_stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+        foil_split_proofs = build_ck_foil_split_proofs(read_cards(path), source='sha256:' + digest.hexdigest())
     ck['cards'] = [repair_ck_foil_split(row, foil_split_proofs) for row in ck['cards']]
     profile('after_ck_stream', cards=len(ck['cards']))
     needed = {r.get('scryfallId') for r in chain(records, retail_records) if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
