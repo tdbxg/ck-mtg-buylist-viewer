@@ -40,7 +40,7 @@ from hareruya_30a_identity import (TARGET_SETS as THIRTIETH_SETS, thirtieth_sour
     thirtieth_pair_evidence, revalidate_thirtieth_evidence, ck_thirtieth_matches)
 from hareruya_named_product_identity import (TARGET_SETS as NAMED_PRODUCT_SETS,
     named_source_scope, named_descriptor, source_identity as named_source_identity,
-    named_number, named_pair_evidence, revalidate_named_evidence, ck_named_finish, proven_other_list_product)
+    named_number, named_pair_evidence, revalidate_named_evidence, ck_named_finish, proven_other_list_product, named_official_required, ampersand_number_group, named_physical_index, named_conflicting_claims)
 from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key, hareruya_identity
@@ -224,6 +224,66 @@ def fresh(value, at, hours=24):
     except (TypeError, ValueError, AttributeError): return False
 
 
+def hareruya_coverage_metadata(meta, at):
+    """Only a closed current EN+JP campaign proves public-directory coverage.
+
+    This says nothing about simultaneous inventory or quote freshness; each
+    retained price keeps its own original observation time.
+    """
+    partial={'status':'partial','coverageStatus':'partial',
+             'coverage':'已保留公开目录报价；本轮逐页核验尚未完成，含历史报价及各自原采集时间'}
+    coverage=meta.get('catalogCoverage')
+    if not isinstance(coverage,dict):return partial
+    proof=coverage.get('verifiedCoverage')
+    if not isinstance(proof,dict):return partial
+    def counts(group, complete=False):
+        if not isinstance(group,dict):return False
+        values=[group.get(k) for k in ('partitions','verifiedPartitions','unresolvedPartitions')]
+        if any(type(v) is not int for v in values):return False
+        total,verified,unresolved=values
+        return (total>0 and verified>=0 and unresolved>=0 and verified+unresolved==total
+                and (not complete or group.get('complete') is True and verified==total and unresolved==0))
+    if counts(proof):
+        partial['coverage']=(f"本轮已逐页核验 {proof['verifiedPartitions']}/{proof['partitions']} 个公开分类；"
+                             '仍含历史报价，价格和库存保留各自原采集时间')
+    if not counts(proof,True):return partial
+    rotation=meta.get('catalogRotation')
+    campaign=rotation.get('campaign') if isinstance(rotation,dict) else None
+    if (not isinstance(campaign,dict) or any(proof.get(k)!=campaign.get(k)
+            for k in ('startedAt','scopeSha256')) or proof.get('campaignId')!=campaign.get('id')):return partial
+    languages=proof.get('byLanguage')
+    declared=coverage.get('byLanguage')
+    if (not isinstance(languages,dict) or set(languages)!={'EN','JP'}
+            or coverage.get('languages')!=['EN','JP'] or not isinstance(declared,dict)
+            or set(declared)!={'EN','JP'} or type(coverage.get('partitions')) is not int
+            or coverage['partitions']!=proof['partitions']):return partial
+    for lang in ('EN','JP'):
+        group=languages[lang];original=declared[lang]
+        if (not counts(group,True) or not isinstance(original,dict)
+                or type(original.get('partitions')) is not int
+                or original['partitions']!=group['partitions']):return partial
+    if sum(v['partitions'] for v in languages.values())!=proof['partitions']:return partial
+    scope_keys=campaign.get('scopeKeys')
+    signatures=campaign.get('scopeSignatures')
+    if (not isinstance(scope_keys,list) or not scope_keys
+            or any(not isinstance(key,str) or not re.fullmatch(r'[1-9]\d*\|(EN|JP)\|(all|0|1)',key) for key in scope_keys)
+            or len(set(scope_keys))!=len(scope_keys) or len(scope_keys)!=proof['partitions']
+            or not isinstance(signatures,dict) or set(signatures)!=set(scope_keys)
+            or any(not isinstance(value,str) or not re.fullmatch(r'[0-9a-f]{64}',value) for value in signatures.values())):return partial
+    if any(sum(key.split('|')[1]==lang for key in scope_keys)!=languages[lang]['partitions'] for lang in ('EN','JP')):return partial
+    scope_hash=hashlib.sha256(json.dumps(signatures,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
+    if scope_hash!=proof.get('scopeSha256'):return partial
+    if (not re.fullmatch(r'[0-9a-f]{24}',str(proof.get('campaignId') or ''))
+            or not re.fullmatch(r'[0-9a-f]{64}',str(proof.get('scopeSha256') or ''))):return partial
+    try:
+        times=[datetime.fromisoformat(value.replace('Z','+00:00')) for value in
+               (proof['startedAt'],proof['oldestVerifiedAt'],proof['newestVerifiedAt'],at)]
+        if any(value.tzinfo is None for value in times) or times!=sorted(times):return partial
+    except (ValueError,TypeError,AttributeError,KeyError):return partial
+    return {'status':'ok','coverageStatus':'publicCatalogComplete',
+            'coverage':'本轮已逐页核验英日全部公开分类；仍含历史报价，价格和库存保留各自原采集时间'}
+
+
 def quote_fresh(offer, at, hours=24):
     document_date = offer.get('sourceDocumentDate')
     document_fresh = not document_date or (isinstance(document_date, str) and bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', document_date)) and fresh(document_date + 'T00:00:00+09:00', at, hours))
@@ -241,7 +301,7 @@ def key(sid, foil, lang, finish=None):
 
 def ck_finish_from_reference(row, reference=None):
     reference = reference or {}
-    if (reference.get('treatmentPrint') or {}).get('set') in NAMED_PRODUCT_SETS:
+    if named_official_required(reference.get('treatmentPrint')):
         return ck_named_finish(row, reference['treatmentPrint'])
     if thirtieth_official_required(reference.get('treatmentPrint')):
         return 'nonfoil' if ck_thirtieth_matches(row, reference['treatmentPrint']) else None
@@ -472,6 +532,7 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
     thirtieth_groups = defaultdict(dict)
     named_product_groups = defaultdict(dict)
     named_list_groups = defaultdict(dict)
+    ampersand_groups = defaultdict(dict)
     directory_sids = set()
     official_set_names = set()
     named_treatment_groups = defaultdict(set)
@@ -510,6 +571,8 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
             if card.get('lang') == 'en' and card.get('set') in THIRTIETH_SETS:
                 for name in card_name_keys(card):
                     thirtieth_groups[(card['set'], name)][card['id']] = card
+            if card.get('lang') == 'en' and card.get('set')=='pafr':
+                ampersand_groups[ampersand_number_group(card.get('collector_number'))][card['id']] = card
             if card.get('lang') == 'en' and card.get('set') in NAMED_PRODUCT_SETS:
                 for name in card_name_keys(card):
                     named_product_groups[(card['set'], name)][card['id']] = card
@@ -556,7 +619,7 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
             candidates = {}
             for name in card_name_keys(exact):
                 candidates.update(named_product_groups[(exact['set'], name)])
-            reference['namedProductCandidates'] = list(candidates.values())
+            reference['namedProductCandidates'] = list((ampersand_groups[ampersand_number_group(exact.get('collector_number'))] if exact.get('set')=='pafr' else candidates).values())
             collector = exact['set'].upper() + '-' + exact['collector_number']
             reference['namedOtherProductCandidates'] = list(named_list_groups[collector].values())
         if exact.get('set') in THIRTIETH_SETS:
@@ -620,7 +683,7 @@ def treatment_matches_identity(row, references):
                     and named['scryfallId'] == row.get('scryfallId') and named['finish'] == finish
                     and str(row.get('set') or '').lower() == exact['set']
                     and named_number(row.get('collectorNumber'), exact['set']) == named_number(exact['collector_number'], exact['set']))
-    if row.get('store') == 'hareruya' and ((exact or {}).get('set') in NAMED_PRODUCT_SETS or named_source_scope(row)):
+    if row.get('store') == 'hareruya' and (named_official_required(exact) or named_source_scope(row)):
         return False
     if anniversary:
         return bool(exact and revalidate_thirtieth_evidence(anniversary, exact, ref.get('anniversaryCandidates'))
@@ -1041,8 +1104,8 @@ def require_named_catalog_evidence(catalog_items, by_product, references):
         if proof.get('matchStatus') != 'verified' or proof.get('language') != 'EN': continue
         source = by_product.get((str(proof.get('productId')), 'EN')) or {}
         exact = (references.get(proof.get('scryfallId')) or {}).get('treatmentPrint') or {}
-        if (named_source_scope(source) or exact.get('set') in NAMED_PRODUCT_SETS
-                or str(proof.get('set') or '').lower() in NAMED_PRODUCT_SETS):
+        if (named_source_scope(source) or named_official_required(exact)
+                or str(proof.get('set') or '').lower() in NAMED_PRODUCT_SETS-{'pafr'}):
             if not current_named_source_matches(source, proof): missing.append(str(proof.get('productId')))
     if missing:
         raise ValueError('Named-product source/runtime mismatch: current namedProductEvidence required; '
@@ -1290,11 +1353,13 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     for row in recent_ck['cards']: recent_skus[row['sku']].append(row)
     ck_index = defaultdict(list)
     unknown_ck_finishes = set()
+    named_claims = named_physical_index(ref.get('treatmentPrint') for ref in references.values())
     for row in ck['cards']:
         ref = references.get(row.get('scryfallId'), {})
         if not row.get('scryfallId') or NON_ENGLISH.search(row.get('edition', '') + ' ' + row.get('variation', '')): continue
         if proven_other_list_product(row, ref.get('treatmentPrint'), ref.get('namedOtherProductCandidates')): continue
-        if ck_print_number_conflict(row, ref.get('treatmentPrint')): continue
+        unknown_ck_finishes.update(exact['id'] for exact in named_conflicting_claims(row, named_claims))
+        if not named_official_required(ref.get('treatmentPrint')) and ck_print_number_conflict(row, ref.get('treatmentPrint')): continue
         treatment = ck_finish_from_reference(row, ref)
         if treatment not in SUPPORTED_TREATMENTS:
             unknown_ck_finishes.add(row['scryfallId'])
@@ -1379,7 +1444,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         if len({q['condition'] for q in card['quotes']}) > 1: card['condition'] = 'mixed'
         card['matchStatus'] = 'verified' if any(q['verified'] for q in card['quotes']) else card['matchStatus']
     sources = [
-        {'id': 'hareruya', 'name': '晴屋', 'status': 'partial', 'coverageStatus': 'partial', 'catalogItems': hr_item_count, 'coverage': '已采集公开目录的全部正价；含历史报价，轮换更新未完成', 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt'), 'exclusions': {'nonPositivePrice': hr_item_count - record_store_counts['hareruya']}},
+        {'id': 'hareruya', 'name': '晴屋', **hareruya_coverage_metadata(hr['meta'], at), 'catalogItems': hr_item_count, 'url': 'https://www.hareruyamtg.com/ja/purchase/', 'capturedAt': hr['meta'].get('lastSuccessfulAt'), 'exclusions': {'nonPositivePrice': hr_item_count - record_store_counts['hareruya']}},
         {'id': 'cardrush', 'name': 'Card Rush', 'status': 'ok', 'coverageStatus': 'snapshotComplete', 'catalogItems': cr_item_count, 'coverage': '公开清单全部正价；未核对版本也保留展示', 'url': 'https://cardrush.media/mtg/buying_prices', 'capturedAt': cr['meta'].get('collectedAt'), 'exclusions': {'nonPositivePrice': cr_item_count - record_store_counts['cardrush']}},
         *[dict(x) for x in extra['stores']], *[dict(x) for x in bigweb.get('stores', [])],
     ]

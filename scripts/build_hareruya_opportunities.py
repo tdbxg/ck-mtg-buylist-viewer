@@ -42,7 +42,7 @@ from hareruya_30a_identity import (thirtieth_descriptor, thirtieth_name_row, res
     thirtieth_official_required, thirtieth_pair_evidence, ck_thirtieth_matches)
 from hareruya_named_product_identity import (TARGET_SETS as NAMED_PRODUCT_SETS, named_source_scope,
     named_descriptor, named_number, named_pair_evidence, resolve_named_product, ck_named_finish,
-    proven_other_list_product)
+    proven_other_list_product, named_official_required, named_physical_index, named_conflicting_claims)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -245,8 +245,8 @@ def hareruya_identity(row, resolutions=None, at=None):
 
 
 def ck_key(row, exact=None):
-    if (exact or {}).get('set') in NAMED_PRODUCT_SETS:
-        return (exact['set'], named_number(row.get('collectorNumber'), exact['set']), ck_named_finish(row, exact))
+    if named_official_required(exact):
+        return (exact['set'], named_number(exact.get('collector_number'), exact['set']), ck_named_finish(row, exact))
     if thirtieth_official_required(exact):
         return (exact['set'], number(row.get('collectorNumber')), 'nonfoil' if ck_thirtieth_matches(row, exact) else None)
     star = (exact or {}).get('hareruyaSLDStarSplitEvidence')
@@ -267,13 +267,16 @@ def ck_identity_index(cards, identities=None):
     splits = {sid: exact['ckFoilSplitEvidence'] for sid, exact in (identities or {}).items()
               if exact.get('ckFoilSplitEvidence')}
     index, unknown = defaultdict(list), defaultdict(list)
+    named_claims = named_physical_index((identities or {}).values())
     for card in cards:
         card = repair_ck_foil_split(card, splits)
         exact = (identities or {}).get(card.get('scryfallId'))
         other = (exact or {}).get('namedOtherProductCandidates') or {}
         if other.get('complete') is True and proven_other_list_product(card, exact, other.get('cards')):
             continue
-        if ck_print_number_conflict(card, exact):
+        for target in named_conflicting_claims(card, named_claims):
+            unknown[(target['set'], named_number(target['collector_number'], target['set']))].append(card)
+        if not named_official_required(exact) and ck_print_number_conflict(card, exact):
             continue
         identity = ck_key(card, exact)
         index[identity].append(card)
@@ -311,7 +314,8 @@ def compact_retail(raw, metadata, requested, at, identities=None):
         # Keep all source finishes for the requested physical printing. The
         # exact official record is available later for alias-aware grouping;
         # selecting a finish here would lose literal alternate-name evidence.
-        if ck_key(card)[:2] in requested_physical:
+        exact = (identities or {}).get(card.get('scryfallId'))
+        if ck_key(card, exact if named_official_required(exact) else None)[:2] in requested_physical:
             cards.append(card)
     return {"meta": {"capturedAt": at, "sourceCreatedAtRaw": raw["meta"].get("created_at"),
                      "source": CK_URL, "rawProducts": len(raw["data"]), "unmappedProducts": unmapped}, "cards": cards}
@@ -413,7 +417,7 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), category_number(exact.get("collector_number"), exact.get('set'))) != identity[:2]:
         return False
-    if named_source_scope(row) or exact.get('set') in NAMED_PRODUCT_SETS:
+    if named_source_scope(row) or named_official_required(exact):
         group = exact.get('hareruyaNamedProductCandidates') or {}
         return bool(group.get('complete') is True and named_pair_evidence(row, card, exact, group.get('cards')))
     if thirtieth_official_required(exact) or thirtieth_descriptor(row):

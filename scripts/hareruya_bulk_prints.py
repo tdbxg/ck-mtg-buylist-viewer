@@ -188,7 +188,7 @@ def build_proofs(cards, hareruya, at, source, source_at):
                                                     catalog_category_resolution_key)
     from hareruya_30a_identity import thirtieth_descriptor, thirtieth_resolution_key
     from hareruya_named_product_identity import (named_descriptor, named_resolution_key, named_source_scope,
-                                                TARGET_SETS as NAMED_PRODUCT_SETS)
+                                                TARGET_SETS as NAMED_PRODUCT_SETS, ampersand_number_group)
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     category_targets = []
@@ -258,6 +258,7 @@ def build_proofs(cards, hareruya, at, source, source_at):
                 targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
     named_list_groups = defaultdict(dict)
+    ampersand_groups = defaultdict(dict)
     need_surge_catalog = any(code == '40k' for _, code in wanted)
     need_sld_catalog = any(code == 'sld' for _, code in wanted)
     official_set_names = set()
@@ -274,6 +275,8 @@ def build_proofs(cards, hareruya, at, source, source_at):
             continue
         if card.get('set') == 'plst' and str(card.get('collector_number', '')).split('-', 1)[0].lower() in NAMED_PRODUCT_SETS:
             named_list_groups[card['collector_number']][card['id']] = {k: card.get(k) for k in FIELDS}
+        if card.get('set')=='pafr':
+            ampersand_groups[ampersand_number_group(card.get('collector_number'))][card['id']] = {k: card.get(k) for k in FIELDS}
         keys = {(key, card.get("set")) for key in card_name_keys(card)} & wanted
         if not keys and not (need_surge_catalog and card.get('set') == '40k') and not (need_sld_catalog and card.get('set') == 'sld'):
             continue
@@ -380,12 +383,14 @@ def build_proofs(cards, hareruya, at, source, source_at):
         for exact in group:
             exact['hareruya30ACandidates'] = {'complete': True, 'cards': projection}
     for row, desc in named_targets:
-        group = list(groups[(desc['nameKey'], desc['set'])].values())
+        group = list((ampersand_groups[ampersand_number_group(desc['collectorNumber'])] if desc['set']=='pafr' else groups[(desc['nameKey'], desc['set'])]).values())
         resolutions[named_resolution_key(row)] = {
             'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
             'checkedAt': source_at, 'complete': True, 'method': 'completeOfficialNamedProductGroup', 'cards': group}
         projection = [{k: c.get(k) for k in FIELDS} for c in group]
-        for exact in group:
+        for candidate in group:
+            exact = identities.get(candidate['id'])
+            if exact is None:continue
             exact['hareruyaNamedProductCandidates'] = {'complete': True, 'cards': projection}
             collector = exact['set'].upper() + '-' + exact['collector_number']
             exact['namedOtherProductCandidates'] = {'complete': True, 'cards': list(named_list_groups[collector].values())}
