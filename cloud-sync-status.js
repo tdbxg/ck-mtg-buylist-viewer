@@ -20,7 +20,7 @@
     if (polling || disabled || document.hidden) return;
     polling = true;
     try {
-      const response = await fetch('./cloud-release.json', {cache: 'no-store', signal: AbortSignal.timeout(8000)});
+      const response = await fetch('./cloud-sync-status.json', {cache: 'no-store', signal: AbortSignal.timeout(8000)});
       if (response.status === 404) { disabled = true; return; }
       if (!response.ok) return;
       const value = describe(await response.json());
