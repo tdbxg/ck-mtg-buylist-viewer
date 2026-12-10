@@ -59,6 +59,19 @@ class PublicationTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/update-buylist.yml").read_text()
         self.assertIn("ref: main", workflow)
 
+    def test_ck_full_update_is_hourly_without_a_second_scheduler(self):
+        workflow = (ROOT / '.github/workflows/update-buylist.yml').read_text()
+        schedules = re.findall(r'^    - cron: "([^"]+)"$', workflow, re.M)
+        self.assertEqual(schedules, ['20 * * * *'])
+        self.assertIn('  workflow_dispatch:', workflow)
+        self.assertIn('  group: update-card-kingdom-buylist', workflow)
+        self.assertIn('  cancel-in-progress: false', workflow)
+
+    def test_main_page_reports_the_hourly_full_update_cadence(self):
+        html = (ROOT / 'index.html').read_text()
+        self.assertIn('id="dataRefreshStatus">每小时完整更新', html)
+        self.assertNotIn('每6小时完整更新', html)
+
     def test_ck_update_publishes_only_its_own_outputs(self):
         workflow = (ROOT / '.github/workflows/update-buylist.yml').read_text()
         staged = {name for line in re.findall(r'^          git add (.+)$', workflow, re.M)
