@@ -72,3 +72,16 @@ class FoilSplitMarketTests(unittest.TestCase):
                     data['data.json.gz']['cards'][0]['foil'] = False
                     data['hareruya_ck_retail.json.gz']['cards'][0]['foil'] = False
                 self.assertFalse([r for r in self.render(data, official) if r['sale']['store']=='ck' and r['buy']['store']=='hareruya'])
+
+    def test_explicit_ck_suffix_is_preserved_as_a_physical_print_constraint(self):
+        for collector, expected in (('325a', 0), ('325b', 0), ('325★', 1), ('325*', 1)):
+            with self.subTest(collector=collector):
+                data, official = self.fixture()
+                for name in ('data.json.gz', 'hareruya_ck_retail.json.gz'):
+                    data[name]['cards'][0]['variation'] = collector + ' - Foil'
+                rows = [r for r in self.render(data, official)
+                        if r['sale']['store'] == 'ck' and r['buy']['store'] == 'hareruya']
+                self.assertEqual(len(rows), expected)
+                if rows:
+                    self.assertEqual((rows[0]['sale']['originalPrice'], rows[0]['sale']['quantity']), (12, 4))
+                    self.assertEqual(rows[0]['sale']['capturedAt'], '2026-12-04T01:00:00Z')

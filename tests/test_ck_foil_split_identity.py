@@ -118,6 +118,18 @@ class CKFoilSplitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'truncated catalog'):
             build_ck_foil_split_proofs(truncated())
 
+    def test_explicit_ck_collector_suffix_must_belong_to_proven_split(self):
+        proofs = build_ck_foil_split_proofs([self.old, self.new], SOURCE, AT)
+        base = {**self.metadata['cards'][0], 'foil': True, 'edition': '7th Edition'}
+        for collector in ('325a', '325b', '325A', '325ab', '326', '326★'):
+            with self.subTest(rejected=collector):
+                card = {**base, 'variation': collector + ' - Foil'}
+                self.assertIs(repair_ck_foil_split(card, proofs), card)
+        for collector in ('325', '325★', '325*'):
+            with self.subTest(accepted=collector):
+                card = {**base, 'variation': collector + ' - Foil'}
+                self.assertEqual(repair_ck_foil_split(card, proofs)['scryfallId'], self.new['id'])
+
 
 if __name__ == '__main__':
     unittest.main()

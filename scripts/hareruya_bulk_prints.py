@@ -70,6 +70,12 @@ def repair_ck_foil_split(card, proofs):
     rebuilt = build_ck_foil_split_proofs(iter([original, target]), proof.get('source', ''), proof.get('sourceUpdatedAt', ''))
     if rebuilt.get(original.get('id')) != proof:
         return card
+    # The general CK conflict check tolerates legacy suffix omissions. This
+    # proof covers only N -> N★, so an explicit N a/b/etc. cannot use it.
+    explicit = re.match(r'^\s*(\d+[^\s]*)\s+-\s+', str(card.get('variation') or ''))
+    if explicit and number(explicit[1]) not in {
+            number(original['collector_number']), number(target['collector_number'])}:
+        return card
     if (card.get('scryfallId') != original['id']
             or str(card.get('scryfallSet') or '').lower() != original['set']
             or number(card.get('collectorNumber')) != number(original['collector_number'])
