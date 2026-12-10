@@ -29,7 +29,8 @@ OUTPUT_PATH = ROOT / "hareruya_cn.json.gz"
 
 
 def main() -> int:
-    prices = json.loads(PRICES_PATH.read_text(encoding="utf-8"))
+    from hareruya_storage import read_capture
+    prices = read_capture(PRICES_PATH)
 
     cn_by_sid: dict[str, str] = {}
     if CK_PATH.exists():

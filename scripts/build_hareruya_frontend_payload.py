@@ -12,8 +12,8 @@ payloads from the same snapshot:
 * ``hareruya_prices_light.json.gz`` — every row with display fields only,
   loaded in the background to enable full search and historical browsing.
 
-The full ``hareruya_prices.json`` remains the authoritative capture snapshot
-and is not modified.
+The full ``hareruya_prices.json.gz`` is the lossless tracked capture snapshot.
+Its working JSON, when present, contains the current batch and takes precedence.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import gzip
 import json
 from pathlib import Path
 from typing import Any
+from hareruya_storage import read_capture
 
 ROOT = Path(__file__).resolve().parents[1]
 PRICES_PATH = ROOT / "hareruya_prices.json"
@@ -68,7 +69,7 @@ def trim_item(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def build(snapshot_path: Path = PRICES_PATH) -> dict[str, Any]:
-    snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    snapshot = read_capture(snapshot_path)
     items: list[dict[str, Any]] = snapshot.get("items", [])
     meta: dict[str, Any] = dict(snapshot.get("meta", {}))
 

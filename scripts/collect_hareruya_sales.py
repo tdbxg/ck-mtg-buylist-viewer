@@ -78,7 +78,8 @@ def write_output(done: dict[str, dict]) -> None:
 
 
 def main(limit: int | None = None) -> int:
-    payload = json.loads(HARERUYA_PATH.read_text(encoding="utf-8"))
+    from hareruya_storage import read_capture
+    payload = read_capture(HARERUYA_PATH)
     pids = sorted({str(it.get("productId") or "") for it in payload.get("items", []) if it.get("productId")})
     if limit is not None:
         pids = pids[:limit]

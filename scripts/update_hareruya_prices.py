@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from html import unescape
 from pathlib import Path
 from hareruya_capture import annotate, detail_prices, listing_rows, merge_listing, timestamp
+from hareruya_storage import read_capture
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ROOT / "hareruya_targets.json"
@@ -189,12 +190,7 @@ def buy_price(html: str, language: str = "JP") -> int | None:
 
 
 def load_previous() -> dict:
-    if not OUTPUT.exists():
-        return {"items": []}
-    try:
-        return json.loads(OUTPUT.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {"items": []}
+    return read_capture(OUTPUT)
 
 
 def discover_targets(existing: list[dict]) -> list[dict]:

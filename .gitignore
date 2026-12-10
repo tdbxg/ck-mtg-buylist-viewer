@@ -3,3 +3,5 @@ hareruya_skus.checkpoint.json
 hareruya_sales.checkpoint.json
 hareruya_sales.json.gz
 .venv/
+/hareruya_prices.json
+.cache/hareruya-storage/

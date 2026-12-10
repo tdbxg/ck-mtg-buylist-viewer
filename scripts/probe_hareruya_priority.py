@@ -25,6 +25,9 @@ def normalize(value: str) -> str:
 
 
 def load_json(path: Path, default: dict) -> dict:
+    if path == OUTPUT:
+        from hareruya_storage import read_capture
+        return read_capture(path)
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
 

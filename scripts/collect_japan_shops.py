@@ -279,7 +279,7 @@ def collect(from_dir=None, input_dir=None, catalog=None, output=None, evidence_d
     prior = json.loads(gzip.decompress(prior_path.read_bytes())) if prior_path.exists() else {'stores': [], 'items': []}
     aliases = defaultdict(set)
     if print_index is None:
-        alias_file = next((input_dir / name for name in ('hareruya_prices_light.json.gz', 'hareruya_prices.json')
+        alias_file = next((input_dir / name for name in ('hareruya_prices_light.json.gz', 'hareruya_prices.json', 'hareruya_prices.json.gz')
                            if (input_dir / name).exists()), None)
         raw_aliases = alias_file.read_bytes() if alias_file else b'{"items":[]}'
         hr = json.loads(gzip.decompress(raw_aliases) if alias_file and alias_file.suffix == '.gz' else raw_aliases)

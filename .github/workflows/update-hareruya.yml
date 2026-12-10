@@ -63,6 +63,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Prepare lossless Hareruya working snapshot
+        id: storage_prepare
+        run: python scripts/hareruya_storage.py prepare
       - name: Test exact-language capture and post deduplication
         id: tests
         run: python -m unittest discover -s tests -v
@@ -211,12 +214,18 @@ jobs:
           assert 0 < len(fast['items']) <= len(light['items']) == len(data['items'])
           assert light['meta']['generatedAt'] == data['meta']['generatedAt']
           PY
+      - name: Archive complete Hareruya snapshot without dropping fields
+        id: storage_archive
+        if: always() && !cancelled() && steps.storage_prepare.outcome == 'success'
+        run: python scripts/hareruya_storage.py archive --receipt .cache/hareruya-storage/storage-receipt.json
       - name: Publish snapshots and capture status
-        if: always() && !cancelled() && steps.validate.outcome == 'success' && steps.tests.outcome == 'success'
+        id: publish
+        if: always() && !cancelled() && steps.validate.outcome == 'success' && steps.tests.outcome == 'success' && steps.storage_archive.outcome == 'success'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add hareruya_prices.json hareruya_movers.json hareruya_history.json.gz social_buylist.json social_archive.json
+          git rm --cached --ignore-unmatch hareruya_prices.json
+          git add hareruya_prices.json.gz hareruya_movers.json hareruya_history.json.gz social_buylist.json social_archive.json
           git add hareruya_prices_fast.json.gz hareruya_prices_light.json.gz hareruya_cn.json.gz
           git add cardrush_buylist_raw.json.gz cardrush_buylist_matched.json.gz cardrush_hareruya_compare.json.gz
           if [ -f cardrush_buylist_status.json ]; then git add cardrush_buylist_status.json; fi
@@ -231,3 +240,14 @@ jobs:
       - name: Report capture outage
         if: steps.prices.outcome == 'failure' || steps.versions.outcome == 'failure' || steps.retail.outcome == 'failure' || steps.social.outcome == 'failure' || steps.opportunities.outcome == 'failure' || steps.japan_collect.outcome == 'failure' || steps.japan_market.outcome == 'failure'
         run: exit 1
+      - name: Preserve public capture after failure
+        if: failure() && !cancelled() && steps.storage_archive.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hareruya-capture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            hareruya_prices.json.gz
+            .cache/hareruya-storage/storage-receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

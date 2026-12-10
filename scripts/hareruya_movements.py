@@ -165,7 +165,8 @@ if __name__ == "__main__":
         for path in sorted(args.bootstrap_dir.glob("*.json")):
             payload = json.loads(path.read_text(encoding="utf-8"))
             observe(history, payload, at)
-    payload = json.loads((ROOT / "hareruya_prices.json").read_text(encoding="utf-8"))
+    from hareruya_storage import read_capture
+    payload = read_capture(ROOT / "hareruya_prices.json")
     observe(history, payload, at)
     feed = write_outputs(history, payload, at)
     print(json.dumps({"meta": feed["meta"], "changes": {k: {m: len(v[m]["items"]) for m in ("buy", "sale")} for k, v in feed["periods"].items()}}, ensure_ascii=False))

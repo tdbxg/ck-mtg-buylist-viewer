@@ -95,7 +95,8 @@ def restore_authoritative_titles(light, path):
     source identity, quotes, inventory and acquisition fields to agree; apply
     additions only after the entire authoritative stream has been validated.
     """
-    path = Path(path)
+    from hareruya_storage import resolve_capture_path
+    path = resolve_capture_path(path)
     if not path.exists(): return light
     fields = ('name', 'nameJa', 'set', 'collectorNumber', 'foil', 'buy', 'sale',
               'stock', 'saleStock', 'retailVerified', 'buyCapturedAt', 'capturedAt',
@@ -106,7 +107,7 @@ def restore_authoritative_titles(light, path):
             wanted[(str(row['productId']), row['language'])].append(row)
     additions, seen = {}, set()
     metadata = None
-    for kind, source in snapshot_parts(path, compressed=False):
+    for kind, source in snapshot_parts(path, compressed=path.suffix == '.gz'):
         if kind == 'meta': metadata = source
         if kind != 'item': continue
         identity = (str(source.get('productId')), source.get('language'))

@@ -15,7 +15,8 @@ PRICES_PATH = ROOT / "hareruya_prices.json"
 
 def main() -> int:
     sales = json.loads(gzip.open(SALES_PATH, "rt", encoding="utf-8").read())
-    payload = json.loads(PRICES_PATH.read_text(encoding="utf-8"))
+    from hareruya_storage import read_capture
+    payload = read_capture(PRICES_PATH)
     now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     merged = 0
     for item in payload.get("items", []):

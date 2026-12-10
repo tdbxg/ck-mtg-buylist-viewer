@@ -669,6 +669,9 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
 
 
 def read_json(path, zipped=False, default=None):
+    if path.name in {"hareruya_prices.json", "hareruya_prices.json.gz"}:
+        from hareruya_storage import read_capture
+        return read_capture(path)
     if not path.exists():
         return default if default is not None else {}
     with (gzip.open(path, "rt", encoding="utf-8") if zipped else path.open(encoding="utf-8")) as handle:
