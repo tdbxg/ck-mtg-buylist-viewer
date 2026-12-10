@@ -18,6 +18,7 @@ from print_treatments import official_treatment_supported
 FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "illustration_id", "frame", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
 FIELDS += ('border_color', 'frame_effects', 'full_art', 'textless')
 FIELDS += ('digital', 'categoryOriginalSetName')
+FIELDS += ('set_name',)
 
 
 def build_ck_foil_split_proofs(cards, source='', source_at=''):
@@ -183,11 +184,20 @@ def build_proofs(cards, hareruya, at, source, source_at):
                                         surge_resolution_key)
     from hareruya_sld_star_identity import (METHOD as SLD_STAR_METHOD, hareruya_sld_star_evidence,
                                             sld_star_resolution_key)
+    from hareruya_catalog_category_identity import (catalog_category_descriptor, catalog_category_required,
+                                                    catalog_category_resolution_key)
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     category_targets = []
+    directory_targets = []
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
+        if catalog_category_required(row):
+            desc = catalog_category_descriptor(row)
+            if desc:
+                wanted.add((desc['nameKey'], desc['set']))
+                directory_targets.append((row, desc))
+            continue
         category = category_descriptor(row)
         if category:
             wanted.add((category['nameKey'], category['set']))
@@ -333,4 +343,13 @@ def build_proofs(cards, hareruya, at, source, source_at):
             existing = {c['id']: c for c in exact.get('hareruyaCategoryCandidates', {}).get('cards', [])}
             existing.update({c['id']: c for c in projection})
             exact['hareruyaCategoryCandidates'] = {'complete': True, 'cards': list(existing.values())}
+    for row, desc in directory_targets:
+        group = list(groups[(desc['nameKey'], desc['set'])].values())
+        resolutions[catalog_category_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+            'checkedAt': source_at, 'complete': True, 'method': 'completeOfficialPinnedDirectoryNameGroup',
+            'cards': group}
+        projection = [{k: c.get(k) for k in FIELDS} for c in group]
+        for exact in group:
+            exact['hareruyaCatalogCategoryCandidates'] = {'complete': True, 'cards': projection}
     return resolutions, identities

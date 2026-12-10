@@ -36,6 +36,8 @@ from hareruya_surge_identity import (resolve_hareruya_surge, hareruya_surge_evid
                                     ck_surge_pair_matches)
 from hareruya_sld_star_identity import (resolve_hareruya_sld_star, hareruya_sld_star_evidence,
                                        ck_sld_star_pair_matches, sld_star_target)
+from hareruya_catalog_category_identity import (catalog_category_required, resolve_catalog_category,
+                                                catalog_category_pair_evidence)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -136,6 +138,8 @@ def resolution_key(row, code, finish):
 
 def hareruya_identity(row, resolutions=None, at=None):
     row = repair_stored_title_names(row)
+    if catalog_category_required(row):
+        return resolve_catalog_category(row, resolutions, at)
     title = row.get("variation") or ""
     if not title or "【EN】" not in title:
         return None, "identityMissing"
@@ -387,6 +391,10 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), category_number(exact.get("collector_number"), exact.get('set'))) != identity[:2]:
         return False
+    if catalog_category_required(row):
+        group = exact.get('hareruyaCatalogCategoryCandidates') or {}
+        return bool(group.get('complete') is True and
+                    catalog_category_pair_evidence(row, card, exact, group.get('cards')))
     if category_descriptor(row):
         group = exact.get('hareruyaCategoryCandidates') or {}
         return bool(group.get('complete') is True and
@@ -440,6 +448,46 @@ def treatment_evidence(row, card, identity, exact):
     return evidence
 
 
+def proven_directory_quote_conflicts(parsed, index, identities):
+    """Keep proven physical identities without selecting a duplicate quote.
+
+    This narrow path applies only to a newly directory-bound group, every
+    member must independently pass the full source/CK/official check, and
+    prices must actually disagree. Same-price or uncertain duplicates retain
+    the existing ambiguity rule. Feed eligibility still rejects duplicates.
+    """
+    groups = defaultdict(list)
+    for row, identity, reason in parsed:
+        if identity and not reason:
+            groups[identity].append(row)
+    result = {}
+    for identity, group in groups.items():
+        if len(group) < 2 or len({str(r['productId']) for r in group}) != len(group): continue
+        candidates = index.get(identity, [])
+        if len(candidates) != 1: continue
+        candidate = candidates[0]; exact = identities.get(candidate.get('scryfallId'))
+        if not exact or not all(valid_print(r, candidate, identity, exact) for r in group): continue
+        if not any(catalog_category_pair_evidence(r, candidate, exact,
+                   (exact.get('hareruyaCatalogCategoryCandidates') or {}).get('cards')) for r in group): continue
+        prices = []
+        try:
+            for row in group:
+                raw = (row.get('buy') or {}).get('EN')
+                if type(raw) is bool: raise ValueError('boolean price')
+                price = Decimal(str(raw))
+                if not price.is_finite() or price < 0: raise ValueError('invalid price')
+                prices.append(price)
+        except (InvalidOperation, TypeError, ValueError):
+            continue
+        if len(set(prices)) < 2: continue
+        result[identity] = {'reason': 'differentOfficialBuyPricesForSamePhysicalPrint',
+            'scryfallId': exact['id'], 'finish': identity[2], 'language': 'EN',
+            'sourceProducts': sorted([{'productId': str(r['productId']), 'buyJpy': float(p),
+                'capturedAt': r.get('buyCapturedAt'), 'sourceUrl': r.get('buyUrl')}
+                for r, p in zip(group, prices)], key=lambda r: r['productId'])}
+    return result
+
+
 def observation_summary(row, history, at, cost):
     now = epoch(at)
     start = now - TRANSPORT_DAYS * 86400
@@ -468,6 +516,7 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
     english = [repair_stored_title_names(row) for row in hareruya.get("items", []) if row.get("language") == "EN"]
     parsed = [(row, *hareruya_identity(row, resolutions, at)) for row in english]
     duplicates = count_candidate_identities(parsed, index, identities)
+    quote_conflicts = proven_directory_quote_conflicts(parsed, index, identities)
     rate = decimal(fx.get("rates", {}).get("JPY"))
     ck_at = retail.get("meta", {}).get("capturedAt")
     ck_current = fresh(ck_at, at, AGES["ck"])
@@ -487,7 +536,7 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
                 reason = "identityMissing"
             elif not valid_print(row, candidate, identity, exact) or NON_ENGLISH.search(candidate.get("edition", "") + " " + candidate.get("variation", "")):
                 reason = "identityMismatch"
-            elif duplicates[identity] > 1:
+            elif duplicates[identity] > 1 and identity not in quote_conflicts:
                 reason = "ambiguousHareruya"
             else:
                 card = candidate
@@ -543,8 +592,17 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
         if row.get('nameRepairEvidence'):
             rows[-1]['sourceName'] = row.get('sourceName')
             rows[-1]['nameRepairEvidence'] = row['nameRepairEvidence']
+        if card and identity in quote_conflicts:
+            rows[-1]['quoteConflict'] = quote_conflicts[identity]
+            rows[-1]['opportunityExcludedReason'] = 'conflictingQuotes'
+            rows[-1].update(currentComparison=False, reverseCurrent=False, reverseEligible=False)
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            directory = catalog_category_pair_evidence(row, card, exact,
+                (exact.get('hareruyaCatalogCategoryCandidates') or {}).get('cards'))
+            if directory:
+                rows[-1]['catalogCategoryEvidence'] = directory
+                rows[-1]['identityMethod'] = 'pinnedShopDirectoryPhysicalPrint'
             category = category_pair_evidence(row, card, exact,
                 (exact.get('hareruyaCategoryCandidates') or {}).get('cards'))
             if category:
@@ -629,6 +687,10 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
         rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+        directory = catalog_category_pair_evidence(row, card, exact,
+            (exact.get('hareruyaCatalogCategoryCandidates') or {}).get('cards'))
+        if directory:
+            items[-1]['catalogCategoryEvidence'] = directory
         surge = hareruya_surge_evidence(row, exact.get('hareruyaSurgeSplitEvidence'))
         star = hareruya_sld_star_evidence(row, exact.get('hareruyaSLDStarSplitEvidence'))
         if star:
