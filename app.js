@@ -25,7 +25,8 @@ const state = {
   sort: "creditRatioDesc",
   page: 1,
   results: [],
-  cardmarketLoaded: false,
+  hareruya: null,
+  hareruyaStatus: "idle",
   fullDataLoaded: false,
   view: "query",
   movers: null,
@@ -156,26 +157,13 @@ function moneyByCurrency(value, currency = "USD") {
   return moneyUsd(value);
 }
 
-function rowCardmarketKey(row) {
-  return [
-    normalize(row.name),
-    normalize(row.scryfallSet),
-    normalize(row.collectorNumber),
-  ].join("|");
-}
-
-function bestCardmarketPrice(row) {
-  const market = row.cardmarket || {};
-  if (row.foil && market.eurFoil !== null && market.eurFoil !== undefined) return market.eurFoil;
-  if (market.eur !== null && market.eur !== undefined) return market.eur;
-  if (market.eurFoil !== null && market.eurFoil !== undefined) return market.eurFoil;
-  if (market.eurEtched !== null && market.eurEtched !== undefined) return market.eurEtched;
-  return null;
-}
-
-function eurToCny(value) {
-  const rate = Number(state.data?.meta?.eurCny || 0);
-  return rate && value !== null && value !== undefined ? round2(Number(value) * rate) : null;
+function hareruyaView(row) {
+  if (state.hareruya && window.CkHareruya) {
+    return CkHareruya.quote(state.hareruya, row, {cached:state.hareruyaStatus === "cached"});
+  }
+  return {priceJpy:null,priceCny:null,spreadCny:null,current:false,url:null,
+    status:state.hareruyaStatus === "failed" ? "晴屋加载失败" : "晴屋报价加载中",
+    capturedAt:null,finishLabel:"",fxStatus:""};
 }
 
 function round2(value) {
@@ -512,18 +500,25 @@ function updateRecentSetButtons() {
 
 function applySort(rows) {
   const creditRetailRatio = (row) => valueRatio(row.creditUsd, row.retailUsd || row.conditions?.nm_price) ?? -1;
+  const references = new Map();
+  const reference = row => {
+    if (!references.has(row)) references.set(row, hareruyaView(row));
+    return references.get(row);
+  };
+  const referenceSort = (a, b, field) => {
+    const av = reference(a)[field], bv = reference(b)[field];
+    if (av === null) return bv === null ? 0 : 1;
+    if (bv === null) return -1;
+    return bv - av;
+  };
   const sorters = {
     creditRatioDesc: (a, b) => creditRetailRatio(b) - creditRetailRatio(a),
     creditDesc: (a, b) => b.creditUsd - a.creditUsd,
     cashDesc: (a, b) => b.cashUsd - a.cashUsd,
     cashAsc: (a, b) => a.cashUsd - b.cashUsd,
     qtyDesc: (a, b) => b.qtyBuying - a.qtyBuying,
-    euDesc: (a, b) => (bestCardmarketPrice(b) || 0) - (bestCardmarketPrice(a) || 0),
-    spreadDesc: (a, b) => {
-      const ae = eurToCny(bestCardmarketPrice(a));
-      const be = eurToCny(bestCardmarketPrice(b));
-      return ((b.cashCny || 0) - (be || 0)) - ((a.cashCny || 0) - (ae || 0));
-    },
+    hareruyaDesc: (a, b) => referenceSort(a, b, "priceJpy"),
+    hareruyaSpreadDesc: (a, b) => referenceSort(a, b, "spreadCny"),
     nameAsc: (a, b) => a.name.localeCompare(b.name),
     editionAsc: (a, b) => (a.edition || "").localeCompare(b.edition || ""),
   };
@@ -568,15 +563,19 @@ function renderCard(row) {
   const prices = node.querySelector(".prices");
   const links = node.querySelector(".links");
   node.dataset.key = rowKey(row);
-  const euPrice = state.source === "cards" ? bestCardmarketPrice(row) : null;
-  const euCny = state.source === "cards" ? eurToCny(euPrice) : null;
+  const hareruya = state.source === "cards" ? hareruyaView(row) : null;
   const ckRetailUsd = Number(row.retailUsd || row.conditions?.nm_price || 0);
   const ckRetailCny = Number(row.retailCny || 0);
   const cashRetailRatio = valueRatio(row.cashUsd, ckRetailUsd);
   const creditRetailRatio = valueRatio(row.creditUsd, ckRetailUsd);
-  const spreadCny = euCny === null ? null : round2((row.cashCny || 0) - euCny);
-  const spreadClass = spreadCny === null ? "" : spreadCny >= 0 ? "good" : "bad";
-  const spreadText = spreadCny === null ? "-" : `${spreadCny >= 0 ? "+" : ""}${moneyCny(spreadCny)}`;
+  const spreadCny = hareruya?.spreadCny ?? null;
+  const spreadClass = spreadCny === null || !hareruya.current ? "" : spreadCny >= 0 ? "good" : "bad";
+  const spreadText = spreadCny === null ? "-" : `${spreadCny >= 0 ? "+" : "-"}${moneyCny(Math.abs(spreadCny))}`;
+  const hareruyaPrice = hareruya?.priceJpy === null || !hareruya ? "-"
+    : `JP¥${hareruya.priceJpy.toLocaleString("zh-CN", {maximumFractionDigits:2})}`;
+  const hareruyaTime = hareruya?.capturedAt && window.CkHareruya ? CkHareruya.date(hareruya.capturedAt) : "未注明";
+  const hareruyaRetry = ["failed","cached"].includes(state.hareruyaStatus)
+    ? '<button type="button" class="hareruya-retry" data-hareruya-retry title="重新读取晴屋报价" aria-label="重新读取晴屋报价">↻</button>' : "";
 
   h2.textContent = row.name;
   if (row.image) {
@@ -617,8 +616,8 @@ function renderCard(row) {
         const qtyText = quantity === undefined || quantity === null ? "-" : `${Number(quantity).toLocaleString("zh-CN")} 张`;
         return `<tr><th>${label}<small>${reference}</small></th><td>${priceText}</td><td>${qtyText}</td></tr>`;
       }).join("");
-    const cardmarketLink = row.cardmarket?.cardmarketUrl
-      ? `<a href="${row.cardmarket.cardmarketUrl}" target="_blank" rel="noreferrer">Cardmarket/价格走势</a>`
+    const hareruyaLink = hareruya.url
+      ? `<a href="${CkHareruya.escape(hareruya.url)}" target="_blank" rel="noreferrer">晴屋回收原页</a>`
       : "";
     details.innerHTML = `
       <div>CK版本：<strong>${row.edition || "-"}</strong></div>
@@ -633,13 +632,14 @@ function renderCard(row) {
       <div>状态：${row.activeBuying === false ? "暂不收购" : "当前收购"} ｜ 收购数量：${row.qtyBuying.toLocaleString("zh-CN")} ｜ 零售库存：${row.qtyRetail.toLocaleString("zh-CN")}</div>
       ${row.reserved ? `<div>保留牌表：<strong class="reserved-mark">RL</strong> ｜ 品相以 CK 实物判定为准</div>` : ""}
       <div class="condition-block"><strong>CK 品相零售价 / 库存</strong><table class="condition-table"><tbody>${conditionRows}</tbody></table><div class="condition-help">仅作国内常用分级参考：CK 的 EX/VG/G 以实际磨损判定；Damage 通常属于 BG（Below Good），没有独立报价。<a href="https://www.cardkingdom.com/purchasing/how_to_sell" target="_blank" rel="noreferrer">CK 官方品相示例图</a></div></div>
-      <div>CK正常售价：<strong>${ckRetailUsd ? moneyUsd(ckRetailUsd) : "-"}</strong>${ckRetailCny ? ` / ${moneyCny(ckRetailCny)}` : ""} ｜ 欧洲参考：<strong>${moneyEur(euPrice)}</strong>${euCny === null ? "" : ` / ${moneyCny(euCny)}`}</div>
-      <div>现金/售价：<strong>${pct(cashRetailRatio)}</strong> ｜ 积分/售价：<strong>${pct(creditRetailRatio)}</strong> ｜ CK现金-欧洲：<strong class="${spreadClass}">${spreadText}</strong></div>
+      <div>CK正常售价：<strong>${ckRetailUsd ? moneyUsd(ckRetailUsd) : "-"}</strong>${ckRetailCny ? ` / ${moneyCny(ckRetailCny)}` : ""}</div>
+      <div>现金/售价：<strong>${pct(cashRetailRatio)}</strong> ｜ 积分/售价：<strong>${pct(creditRetailRatio)}</strong></div>
+      ${hareruya.capturedAt ? `<div>晴屋核价（北京时间）：${hareruyaTime} · EN / NM · ${CkHareruya.escape(hareruya.finishLabel)}</div>` : ""}
     `;
     links.innerHTML = `
       <a href="${row.ckUrl}" target="_blank" rel="noreferrer">Card Kingdom</a>
       ${row.scryfallUrl ? `<a href="${row.scryfallUrl}" target="_blank" rel="noreferrer">Scryfall精确版本</a>` : ""}
-      ${cardmarketLink}
+      ${hareruyaLink}
     `;
     const controls = document.createElement("div");
     controls.className = "cart-controls";
@@ -664,8 +664,8 @@ function renderCard(row) {
     <div class="price"><span>店铺积分估算</span><strong>${moneyUsd(row.creditUsd)}</strong><span>${moneyCny(row.creditCny)}</span></div>
     <div class="price retail"><span>CK正常售价</span><strong>${ckRetailUsd ? moneyUsd(ckRetailUsd) : "-"}</strong><span>${ckRetailCny ? moneyCny(ckRetailCny) : "见CK链接"}</span></div>
     <div class="price ratio"><span>回收/售价</span><strong>现金 ${pct(cashRetailRatio)}</strong><span>积分 ${pct(creditRetailRatio)}</span></div>
-    <div class="price market"><span>欧洲参考</span><strong>${moneyEur(bestCardmarketPrice(row))}</strong><span>${eurToCny(bestCardmarketPrice(row)) === null ? "未加载" : moneyCny(eurToCny(bestCardmarketPrice(row)))}</span></div>
-    <div class="price market"><span>CK现金-欧洲</span><strong class="${spreadClass}">${spreadText}</strong><span>${row.cardmarket ? "参考价" : "无数据"}</span></div>
+    ${hareruya ? `<div class="price market hareruya"><span>晴屋回收</span><strong>${hareruyaPrice}</strong><span>${hareruya.priceCny === null ? "-" : `CNY ${moneyCny(hareruya.priceCny)}`}</span><small>${hareruya.status}${hareruyaRetry}</small>${hareruya.finishLabel ? `<small>EN / NM · ${CkHareruya.escape(hareruya.finishLabel)}</small>` : ""}</div>
+    <div class="price market hareruya-spread"><span>晴屋−CK售价</span><strong class="${spreadClass}">${spreadText}</strong><small>${hareruya.fxStatus || (spreadCny === null ? "暂无可比报价" : hareruya.current ? "毛价差 · 未计费用" : "历史毛价差 · 未计费用")}</small></div>` : ""}
   `;
   return node;
 }
@@ -709,7 +709,6 @@ const MOVER_SOURCE_LABELS = {
   ck: "CK回收价",
   ckretail: "CK正常售价",
   tcgplayer: "TCGplayer参考价",
-  cardmarket: "Cardmarket参考价",
 };
 
 function moversRows() {
@@ -1013,14 +1012,8 @@ function bindEvents() {
     render();
     ensureCompleteSearch();
   });
-  els.sortSelect.addEventListener("change", () => {
-    if ((els.sortSelect.value === "euDesc" || els.sortSelect.value === "spreadDesc") && !state.cardmarketLoaded) {
-      els.metaLine.textContent = "正在按需加载欧洲参考价...";
-      loadCardmarketData(state.data).then(() => {
-        updateMetaLine();
-        render();
-      });
-    }
+  els.cardsGrid.addEventListener("click", event => {
+    if (event.target.closest("[data-hareruya-retry]")) loadHareruyaData();
   });
   els.fullDataButton.addEventListener("click", () => loadFullData().catch(showFullDataError));
   els.recentSets.addEventListener("click", (event) => {
@@ -1235,17 +1228,20 @@ async function init() {
   renderCart();
   renderHistory();
   switchView("query", false);
+  loadHareruyaData();
 }
 
 function updateMetaLine() {
   const meta = state.data.meta;
   const generatedCn = Number(meta.generatedCnFilled || 0);
   const generatedLine = generatedCn ? ` ｜ 补充中文 ${generatedCn.toLocaleString("zh-CN")} 张` : "";
-  const euLine = state.cardmarketLoaded ? ` ｜ 欧洲参考 ${Number(meta.cardmarketMatchedRows || 0).toLocaleString("zh-CN")} 条` : " ｜ 欧洲参考按需加载";
+  const hareruyaLine = state.hareruyaStatus === "loaded" ? " ｜ 晴屋回收已载入"
+    : state.hareruyaStatus === "cached" ? " ｜ 晴屋缓存历史报价"
+    : state.hareruyaStatus === "failed" ? " ｜ 晴屋报价加载失败" : " ｜ 晴屋回收加载中";
   const modeLine = meta.mode === "fast"
     ? ` ｜ 快速版 ${Number(meta.cards || 0).toLocaleString("zh-CN")} / 全量 ${Number(meta.fullCards || meta.cards || 0).toLocaleString("zh-CN")} 张`
     : " ｜ 全量版";
-  els.metaLine.textContent = `数据时间：${meta.cardKingdomCreatedAt}${modeLine} ｜ 中文未匹配 ${Number(meta.missingCn || 0).toLocaleString("zh-CN")} 张${generatedLine} ｜ 图片缺失 ${Number(meta.missingImage || 0).toLocaleString("zh-CN")} 张${euLine}`;
+  els.metaLine.textContent = `数据时间：${meta.cardKingdomCreatedAt}${modeLine} ｜ 中文未匹配 ${Number(meta.missingCn || 0).toLocaleString("zh-CN")} 张${generatedLine} ｜ 图片缺失 ${Number(meta.missingImage || 0).toLocaleString("zh-CN")} 张${hareruyaLine}`;
   els.fastModeNotice.textContent = meta.mode === "fast"
     ? "先展示高价牌和最近系列；输入牌名、版本或选择系列后，会自动补齐全量结果。"
     : "当前已加载全量数据。";
@@ -1530,7 +1526,6 @@ function loadFullData() {
       state.data = data;
       state.fullDataLoaded = true;
       state.ocrIndex = null;
-      if (state.cardmarketLoaded) state.cardmarketLoaded = false;
       populateSets();
       populateEditions();
       populateRecentSets();
@@ -1586,25 +1581,35 @@ async function applyReservedList(data) {
   }
 }
 
-async function loadCardmarketData(data) {
-  try {
-    const payload = await loadJsonMaybeGzip("cardmarket_prices.json");
-    const prices = payload.prices || {};
-    let matched = 0;
-    for (const row of data.cards || []) {
-      const record = prices[`id:${row.scryfallId}`] || prices[`key:${rowCardmarketKey(row)}`];
-      if (!record) continue;
-      row.cardmarket = record;
-      matched += 1;
+let hareruyaPromise = null;
+function loadHareruyaData() {
+  if (hareruyaPromise) return hareruyaPromise;
+  const previous = state.hareruya;
+  state.hareruyaStatus = "loading";
+  hareruyaPromise = (async () => {
+    const feedUrl = "./hareruya_opportunities.json";
+    const catalogUrl = "./hareruya_opportunity_catalog.json.gz";
+    try {
+      const feed = await JapanCache.load(feedUrl, data => Boolean(data.meta?.catalog));
+      const catalog = await JapanCache.load(catalogUrl, data => Array.isArray(data.items) && data.meta);
+      state.hareruya = CkHareruya.buildIndex(catalog, feed.meta);
+      state.hareruyaStatus = "loaded";
+    } catch (error) {
+      console.warn("Hareruya reference data not loaded", error);
+      state.hareruya = previous;
+      if (!state.hareruya) {
+        try {
+          const feed = await JapanCache.read(feedUrl), catalog = await JapanCache.read(catalogUrl);
+          state.hareruya = CkHareruya.buildIndex(catalog, feed?.meta);
+        } catch { /* A mixed or missing cached batch must not produce a quote. */ }
+      }
+      state.hareruyaStatus = state.hareruya ? "cached" : "failed";
+    } finally {
+      hareruyaPromise = null;
+      if (state.data) { updateMetaLine(); render(); }
     }
-    data.meta.cardmarketMatchedRows = matched;
-    data.meta.cardmarketGeneratedAt = payload.meta?.generatedAt || "";
-    if (payload.meta?.eurCny) data.meta.eurCny = payload.meta.eurCny;
-    state.cardmarketLoaded = true;
-  } catch (error) {
-    console.warn("Cardmarket reference data not loaded", error);
-    state.cardmarketLoaded = false;
-  }
+  })();
+  return hareruyaPromise;
 }
 
 async function loadJsonMaybeGzip(baseName) {

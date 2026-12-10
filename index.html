@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MTG 单卡价格雷达</title>
-  <link rel="stylesheet" href="./styles.css?v=20260829-data-refresh">
+  <link rel="stylesheet" href="./styles.css?v=20261210-hareruya">
 </head>
 <body>
   <header class="topbar">
@@ -55,7 +55,6 @@
         <button class="active" data-movers-source="ck" type="button">CK回收</button>
         <button data-movers-source="ckretail" type="button">CK售价</button>
         <button data-movers-source="tcgplayer" type="button">TCGplayer</button>
-        <button data-movers-source="cardmarket" type="button">Cardmarket</button>
       </div>
       <div class="segment">
         <button class="active" data-movers-period="daily" type="button">Daily</button>
@@ -137,8 +136,8 @@
             <option value="cashDesc">现金回收价从高到低</option>
             <option value="cashAsc">回收价从低到高</option>
             <option value="qtyDesc">收购数量从高到低</option>
-            <option value="euDesc">欧洲参考价从高到低</option>
-            <option value="spreadDesc">CK/欧洲价差从高到低</option>
+            <option value="hareruyaDesc">晴屋回收价从高到低</option>
+            <option value="hareruyaSpreadDesc">晴屋−CK售价差从高到低</option>
             <option value="nameAsc">英文名 A-Z</option>
             <option value="editionAsc">版本 A-Z</option>
           </select>
@@ -332,6 +331,7 @@
 
   <script src="./japan-cache.js?v=20261203-cache"></script>
   <script src="./card-images.js?v=20261204-local"></script>
-  <script src="./app.js?v=20261204-images"></script>
+  <script src="./ck-hareruya.js?v=20261210-reference"></script>
+  <script src="./app.js?v=20261210-hareruya"></script>
 </body>
 </html>
