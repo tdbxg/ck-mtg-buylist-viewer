@@ -25,6 +25,8 @@ from token_print_identity import (token_print_name_aliases, is_exact_english_tok
                                   has_explicit_japanese_token_label)
 from print_treatments import (hareruya_treatment, ck_treatment,
                               official_treatment_supported, scryfall_finish, ck_print_number_conflict)
+from hareruya_promo_identity import (hareruya_promo_descriptor, resolve_hareruya_promo,
+                                     official_promo_type, ck_promo_evidence, promo_pair_evidence)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -148,6 +150,8 @@ def hareruya_identity(row, resolutions=None, at=None):
         for start in range(len(full_parts) - len(stored_parts) + 1)))
     if languages != {"EN"} or not stored_supported:
         return None, "identityMismatch"
+    if hareruya_promo_descriptor(row):
+        return resolve_hareruya_promo(row, resolutions, at)
     finish = hareruya_treatment(title)
     if finish is None:
         return None, "variantUnverified" if '【アルターネイト版】' in markers else "specialFinish"
@@ -195,7 +199,9 @@ def hareruya_identity(row, resolutions=None, at=None):
 
 
 def ck_key(row, exact=None):
-    return (str(row.get("scryfallSet", "")).lower(), number(row.get("collectorNumber")), ck_treatment(row, exact))
+    promo = ck_promo_evidence(row, exact)
+    finish = promo['finish'] if promo else ck_treatment(row, exact)
+    return (str(row.get("scryfallSet", "")).lower(), number(row.get("collectorNumber")), finish)
 
 
 def ck_identity_index(cards, identities=None):
@@ -288,7 +294,7 @@ def preliminaries(hareruya, retail, fx, at, resolutions=None, identities=None):
             stock = decimal(cond.get("nm_qty"))
             if price <= 0 or stock <= 0:
                 reason = "nmUnavailable"
-            elif ck_treatment(card, (identities or {}).get(card.get('scryfallId'))) != identity[2] or NON_ENGLISH.search(card.get("edition", "") + " " + card.get("variation", "")):
+            elif ck_key(card, (identities or {}).get(card.get('scryfallId')))[2] != identity[2] or NON_ENGLISH.search(card.get("edition", "") + " " + card.get("variation", "")):
                 reason = "identityMismatch"
             elif price * rate >= decimal(row["buy"]["EN"]):
                 reason = "threshold"
@@ -331,7 +337,7 @@ def count_candidate_identities(parsed, index, identities):
             anchored = (exact and exact.get('name') and exact.get('id') == candidate.get('scryfallId')
                         and exact.get('lang') == 'en'
                         and (exact.get('set'), number(exact.get('collector_number'))) == identity[:2]
-                        and official_treatment_supported(exact, identity[2]))
+                        and (official_treatment_supported(exact, identity[2]) or official_promo_type(exact, identity[2])))
             if anchored and not names_match_print(row, exact):
                 continue
         counts[identity] += 1
@@ -346,6 +352,9 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), number(exact.get("collector_number"))) != identity[:2]:
         return False
+    if hareruya_promo_descriptor(row):
+        proof = promo_pair_evidence(row, card, exact)
+        return bool(proof and proof['finish'] == identity[2])
     if not official_treatment_supported(exact, identity[2]) or ck_treatment(card, exact) != identity[2]:
         return False
     return names_match_print(row, exact)
@@ -464,6 +473,11 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1]['nameRepairEvidence'] = row['nameRepairEvidence']
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            promo = promo_pair_evidence(row, card, exact)
+            if promo:
+                rows[-1]['promoEvidence'] = promo
+                rows[-1]['promoType'] = promo['promoType']
+                rows[-1]['identityMethod'] = 'explicitPromotionalPhysicalPrint'
             if card.get('ckIdentityRepairEvidence'):
                 rows[-1]['ckIdentityRepairEvidence'] = card['ckIdentityRepairEvidence']
                 rows[-1]['ckSourceIdentity'] = {'scryfallId': card['sourceScryfallId'],
@@ -525,6 +539,10 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "hareruyaUrl": f"https://www.hareruyamtg.com/ja/purchase/detail/{row['productId']}?lang=EN",
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
+        promo = promo_pair_evidence(row, card, exact)
+        if promo:
+            items[-1]['promoEvidence'] = promo
+            items[-1]['promoType'] = promo['promoType']
         if card.get('ckIdentityRepairEvidence'):
             items[-1]['ckIdentityRepairEvidence'] = card['ckIdentityRepairEvidence']
             items[-1]['ckSourceIdentity'] = {'scryfallId': card['sourceScryfallId'],

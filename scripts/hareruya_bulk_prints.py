@@ -145,10 +145,16 @@ def acquire(cache_dir, at):
 
 def build_proofs(cards, hareruya, at, source, source_at):
     from build_hareruya_opportunities import SET_ALIASES, name_key, card_name_keys, resolution_key, without_names
+    from hareruya_promo_identity import hareruya_promo_descriptor, promo_resolution_key
     import re
-    wanted, targets, alias_targets = set(), [], set()
+    wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
+        promo = hareruya_promo_descriptor(row)
+        if promo:
+            wanted.add((name_key(row.get('name')), promo['set']))
+            promo_targets.append((row, promo['set']))
+            continue
         match = re.fullmatch(r"([A-Z0-9]{2,5})(?:-(BF|BS|EX|SF|GF))?", row.get("set", ""))
         if row.get("language") != "EN" or not match:
             continue
@@ -200,4 +206,9 @@ def build_proofs(cards, hareruya, at, source, source_at):
         resolutions[key] = {"source":source, "sourceUpdatedAt":source_at, "acquiredAt":at,
                             "checkedAt":source_at, "complete":True, "method":"officialDefaultCardsBulk",
                             "cards":list(groups[(name_key(row.get("name")), code)].values())}
+    for row, code in promo_targets:
+        resolutions[promo_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+            'checkedAt': source_at, 'complete': True, 'method': 'officialDefaultCardsPromoPrints',
+            'cards': list(groups[(name_key(row.get('name')), code)].values())}
     return resolutions, identities

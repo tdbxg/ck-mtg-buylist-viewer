@@ -8,6 +8,46 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class MarketUITests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
+    def test_promo_badges_preserve_finish_in_buylist_and_opportunity_cards(self):
+        script = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const core=require('./market-core.js'),nodes={};
+const document={body:{dataset:{}},getElementById:id=>(nodes[id] ||= {value:'',innerHTML:'',textContent:''})};
+const context={document,MarketCore:core,localStorage:{getItem:()=>null},Date,Set,WeakMap};
+const source=fs.readFileSync('japan-market.js','utf8');
+vm.runInNewContext(source.slice(0,source.indexOf('  function sourceInterrupted('))+`
+ globalThis.buyCard = buyCard;
+ globalThis.routeCard = row => {payload={meta:{jpyCny:.05}};return routeCard(row);};
+})();`,context);
+const quote={id:'hareruya:1',store:'hareruya',condition:'NM',finish:'foil',verified:true,priceJpy:900,capturedAt:'2026-12-10T00:00:00Z',url:'https://example.test/quote'};
+const base={key:'print|foil|EN',id:'route1',name:'Example Card',set:'pfin',collectorNumber:'1s',productType:'card',language:'EN',finish:'foil',condition:'NM',quotes:[quote]};
+const sale={...quote,store:'ck',quantity:1,priceJpy:500,currency:'JPY'};
+const route={...base,sale,buy:quote,calculation:{net:400,percent:80,recent:false,reasons:['需重新核价']}};
+for(const [type,label] of [['prerelease','售前赛版'],['promopack','促销章版']]){
+ for(const [finish,finishLabel] of [['foil','★ 普通闪卡'],['nonfoil','非闪']]){
+  const promoEvidence={promoType:type};
+  const buy=context.buyCard({...base,finish,promoEvidence,quotes:[{...quote,finish,promoEvidence}]});
+  const opp=context.routeCard({...route,finish,promoEvidence,sale:{...sale,finish,promoEvidence},buy:{...quote,finish,promoEvidence}});
+  for(const html of [buy,opp]){
+   assert.match(html,new RegExp(`class="tag promo-tag finish-special" data-promo="${type}"[^>]*>${label}</span>`));
+   assert.equal((html.match(/data-promo=/g)||[]).length,1,'shared promo badge appears once');
+   assert(html.includes(`class="tag finish-tag finish-${finish}">${finishLabel}</span>`),'original foil or nonfoil remains separately visible');
+  }
+ }
+ const quoteOnly=context.buyCard({...base,quotes:[{...quote,promoEvidence:{promoType:type}}]});
+ assert.match(quoteOnly,new RegExp(`data-promo="${type}"[^>]*>${label}</span>`),'quote metadata remains visible when card metadata is absent');
+}
+for(const promoEvidence of [undefined,{}, {promoType:'unknown'}, {promoType:'toString'}]){
+ assert.doesNotMatch(context.buyCard({...base,promoEvidence,variant:'Prerelease Foil'}),/promo-tag|售前赛版|促销章版/);
+ assert.doesNotMatch(context.routeCard({...route,promoEvidence}),/promo-tag|售前赛版|促销章版/);
+}
+const sealed=context.buyCard({...base,productType:'sealed',promoEvidence:{promoType:'prerelease'},quotes:[{...quote,promoEvidence:{promoType:'prerelease'}}]});
+assert.doesNotMatch(sealed,/promo-tag|售前赛版|促销章版/,'sealed products are not tagged as promo singles');
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js unavailable')
     def test_fees_currency_discount_and_freshness(self):
         script = r"""
 const assert=require('node:assert/strict');
