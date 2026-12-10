@@ -66,6 +66,12 @@ jobs:
       - name: Prepare lossless Hareruya working snapshot
         id: storage_prepare
         run: python scripts/hareruya_storage.py prepare
+      - name: Choose scheduled catalog catch-up mode
+        id: catalog_mode
+        env:
+          CAPTURE_EVENT_NAME: ${{ github.event_name }}
+          MANUAL_CATALOG_UNFINISHED_ONLY: ${{ inputs.catalog_unfinished_only || false }}
+        run: python scripts/hareruya_catalog_mode.py --event "$CAPTURE_EVENT_NAME" --manual-unfinished-only "$MANUAL_CATALOG_UNFINISHED_ONLY" --github-output "$GITHUB_OUTPUT"
       - name: Test exact-language capture and post deduplication
         id: tests
         run: python -m unittest discover -s tests -v
@@ -96,7 +102,7 @@ jobs:
           CATALOG_PAGES: ${{ inputs.catalog_pages || '90' }}
           CATALOG_LANGUAGES: ${{ inputs.catalog_languages || 'all' }}
           CATALOG_MAX_SECONDS: ${{ inputs.catalog_max_seconds || '600' }}
-          CATALOG_UNFINISHED_ONLY: ${{ inputs.catalog_unfinished_only || false }}
+          CATALOG_UNFINISHED_ONLY: ${{ steps.catalog_mode.outputs.unfinished_only }}
         run: |
           python -c 'import os; n=int(os.environ["CATALOG_PAGES"]); assert 1 <= n <= 600, "catalog_pages must be between 1 and 600"'
           python -c 'import os; n=int(os.environ["CATALOG_MAX_SECONDS"]); assert 30 <= n <= 900, "catalog_max_seconds must be between 30 and 900"'
