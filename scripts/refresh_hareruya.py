@@ -4,6 +4,7 @@
 import argparse
 import copy
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -56,7 +57,8 @@ def capture_detail(old, at, retail=False):
     return row
 
 
-def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog_pages=90, catalog_languages="all"):
+def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog_pages=90, catalog_languages="all", catalog_max_seconds=0, catalog_unfinished_only=False):
+    capture_started = time.monotonic()
     languages = parse_languages(catalog_languages)
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     previous = legacy.load_previous()
@@ -129,7 +131,12 @@ def refresh(detail_limit=240, workers=3, retail_limit=12, listings=True, catalog
                 temp.replace(legacy.OUTPUT)
             if rotation.get("partitions") and not source_blocked.is_set():
                 rotation["activeLanguages"] = list(languages)
-                _, rotation, catalog_report = capture_catalog(rotation, catalog_pages, at, checkpoint)
+                options = {}
+                if catalog_max_seconds:
+                    options["max_seconds"] = max(0, catalog_max_seconds-(time.monotonic()-capture_started))
+                if catalog_unfinished_only:
+                    options["unfinished_only"] = True
+                _, rotation, catalog_report = capture_catalog(rotation, catalog_pages, at, checkpoint, **options)
                 pages += catalog_report["pagesAttempted"]
                 failures.extend(catalog_report["failures"])
                 if catalog_report.get("blockedUntil"):
@@ -210,11 +217,13 @@ if __name__ == "__main__":
     parser.add_argument("--no-listings", action="store_true")
     parser.add_argument("--catalog-pages", type=int, default=90)
     parser.add_argument("--catalog-languages", default="all", help="EN, JP, EN,JP or all; shares the total page budget")
+    parser.add_argument("--catalog-max-seconds", type=float, default=0, help="Stop starting catalog requests after this budget (0 keeps legacy behavior); an in-flight request may take up to 30 seconds")
+    parser.add_argument("--catalog-unfinished-only", action="store_true", help="Only continue scopes without a proven complete pass in the current campaign")
     args = parser.parse_args()
     try:
         parse_languages(args.catalog_languages)
     except ValueError as error:
         parser.error(str(error))
-    if not 0 <= args.detail_limit <= 1000 or not 1 <= args.workers <= 4 or args.retail_limit < 0 or not 0 <= args.catalog_pages <= 600:
+    if not 0 <= args.detail_limit <= 1000 or not 1 <= args.workers <= 4 or args.retail_limit < 0 or not 0 <= args.catalog_pages <= 600 or not 0 <= args.catalog_max_seconds <= 1200:
         parser.error("invalid batch size")
-    raise SystemExit(refresh(args.detail_limit, args.workers, args.retail_limit, not args.no_listings, args.catalog_pages, args.catalog_languages))
+    raise SystemExit(refresh(args.detail_limit, args.workers, args.retail_limit, not args.no_listings, args.catalog_pages, args.catalog_languages, args.catalog_max_seconds, args.catalog_unfinished_only))

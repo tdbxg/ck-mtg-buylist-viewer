@@ -32,6 +32,16 @@ on:
           - all
           - EN
           - JP
+      catalog_max_seconds:
+        description: Catalog capture time budget (30 to 900 seconds), reserving time for publication
+        default: '600'
+        required: false
+        type: string
+      catalog_unfinished_only:
+        description: Continue only scopes not yet proven complete in the current catalog campaign
+        default: false
+        required: false
+        type: boolean
   schedule:
     - cron: "11,41 * * * *"
 
@@ -82,12 +92,19 @@ jobs:
           CATALOG_ONLY: ${{ inputs.catalog_only || false }}
           CATALOG_PAGES: ${{ inputs.catalog_pages || '90' }}
           CATALOG_LANGUAGES: ${{ inputs.catalog_languages || 'all' }}
+          CATALOG_MAX_SECONDS: ${{ inputs.catalog_max_seconds || '600' }}
+          CATALOG_UNFINISHED_ONLY: ${{ inputs.catalog_unfinished_only || false }}
         run: |
           python -c 'import os; n=int(os.environ["CATALOG_PAGES"]); assert 1 <= n <= 600, "catalog_pages must be between 1 and 600"'
+          python -c 'import os; n=int(os.environ["CATALOG_MAX_SECONDS"]); assert 30 <= n <= 900, "catalog_max_seconds must be between 30 and 900"'
+          CATALOG_ARGS=(--catalog-pages "$CATALOG_PAGES" --catalog-languages "$CATALOG_LANGUAGES" --catalog-max-seconds "$CATALOG_MAX_SECONDS")
+          if [ "$CATALOG_UNFINISHED_ONLY" = true ]; then
+            CATALOG_ARGS+=(--catalog-unfinished-only)
+          fi
           if [ "$CATALOG_ONLY" = true ]; then
-            python scripts/refresh_hareruya.py --detail-limit 0 --workers 1 --retail-limit 0 --catalog-pages "$CATALOG_PAGES" --catalog-languages "$CATALOG_LANGUAGES"
+            python scripts/refresh_hareruya.py --detail-limit 0 --workers 1 --retail-limit 0 "${CATALOG_ARGS[@]}"
           else
-            python scripts/refresh_hareruya.py --detail-limit "$DETAIL_LIMIT" --workers 3 --retail-limit 12 --catalog-pages "$CATALOG_PAGES" --catalog-languages "$CATALOG_LANGUAGES"
+            python scripts/refresh_hareruya.py --detail-limit "$DETAIL_LIMIT" --workers 3 --retail-limit 12 "${CATALOG_ARGS[@]}"
           fi
       - name: Verify English product identities and sale stock
         id: versions

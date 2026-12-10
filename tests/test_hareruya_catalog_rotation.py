@@ -9,7 +9,7 @@ import hareruya_catalog_rotation as rotation
 
 
 def listing(product, page=1, last=1):
-    return f'''<p class="count_number">{last * 60}</p><li class="itemList">
+    return f'''<p class="count_number">{last}</p><li class="itemList">
     <a class="itemName" href="/ja/purchase/detail/{product}?lang=EN">【Foil】(001)《甲/Example Card》[SLD]</a>
     <p class="itemDetail__price">¥ 1,200</p></li>
     <a class="page_last" href="/ja/purchase/search?cardset=223&amp;language%5B%5D=2&amp;purchaseFlg=1&amp;sort=price&amp;order=DESC&amp;page={last}">最後</a>'''
@@ -128,7 +128,7 @@ class RotationTests(unittest.TestCase):
 class LanguagePartitionTests(unittest.TestCase):
     def page(self, language, product, current=1, last=1, total=1):
         language_id = '2' if language == 'EN' else '1'
-        link = '' if current == last else f'<a href="/ja/purchase/search?cardset=223&amp;language%5B0%5D={language_id}&amp;page={last}">last</a>'
+        link = '' if current == last else f'<a href="/ja/purchase/search?cardset=223&amp;language%5B0%5D={language_id}&amp;purchaseFlg=1&amp;sort=price&amp;order=DESC&amp;page={last}">last</a>'
         return f'''<p class="count_number">{total}</p><li class="itemList"><a class="itemName" href="/ja/purchase/detail/{product}?lang={language}">【{language}】(001)《甲/Example Card》[SLD]</a><p class="itemDetail__price">¥ 1200</p></li>{link}'''
 
     def test_language_selection_accepts_all_or_explicit_without_unrecognized_language(self):
