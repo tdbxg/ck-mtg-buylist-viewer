@@ -1,3 +1,8 @@
+from hareruya_event_identity import (EventCatalog, GOLD_DIRECTORIES, event_number,
+    event_source_required, event_descriptor, event_resolution_key, resolve_event_product,
+    event_official_required, event_pair_evidence, revalidate_event_evidence, ck_event_finish,
+    event_ck_index, event_ck_claims, event_physical_index, event_conflicting_claims,
+    source_identity as event_source_identity)
 """Read the official default-card bulk file, preserving exact print evidence."""
 
 import gzip
@@ -13,12 +18,16 @@ from hareruya_capture import timestamp
 from hareruya_titles import repair_stored_title_names, title_names
 from secret_lair_identity import embedded_print, with_secret_lair_aliases
 from print_treatments import hareruya_treatment, ck_treatment, ck_print_number_conflict
-from print_treatments import official_treatment_supported
+from print_treatments import official_treatment_supported, STRICT_NAMED_TREATMENTS
+from hareruya_sld_product_identity import (build_sld_exact_proofs, sld_exact_source_evidence,
+    ck_sld_exact_matches, sld_exact_pair_evidence, sld_exact_ck_claims,
+    sld_exact_resolution_key, resolve_sld_exact, revalidate_sld_exact_evidence,
+    SOURCE_FIELDS as SLD_EXACT_SOURCE_FIELDS, sld_product_number, sld_exact_finish, sld_exact_source_fields, sld_product_evidence_required)
 
 FIELDS = ("id", "name", "flavor_name", "printed_name", "oracle_id", "illustration_id", "frame", "secretLairAliasEvidence", "lang", "set", "collector_number", "layout", "type_line", "attraction_lights", "finishes", "promo_types", "oversized", "card_faces", "image_uris", "scryfall_uri")
 FIELDS += ('border_color', 'frame_effects', 'full_art', 'textless')
 FIELDS += ('digital', 'categoryOriginalSetName')
-FIELDS += ('set_name',)
+FIELDS += ('set_name', 'watermark')
 
 
 def build_ck_foil_split_proofs(cards, source='', source_at=''):
@@ -189,14 +198,38 @@ def build_proofs(cards, hareruya, at, source, source_at):
     from hareruya_30a_identity import thirtieth_descriptor, thirtieth_resolution_key
     from hareruya_named_product_identity import (named_descriptor, named_resolution_key, named_source_scope,
                                                 TARGET_SETS as NAMED_PRODUCT_SETS, ampersand_number_group)
+    from hareruya_catalog_product_identity import (catalog_product_source_scope, catalog_product_descriptor,
+        catalog_product_resolution_key, TARGET_SETS as CATALOG_PRODUCT_SETS)
+    from hareruya_numbered_product_identity import (numbered_product_source_scope, numbered_product_descriptor,
+        numbered_product_resolution_key, TARGET_SETS as NUMBERED_PRODUCT_SETS)
+    from hareruya_promo_identity import CK_SET_SUFFIX_SETS
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     category_targets = []
     directory_targets = []
     thirtieth_targets = []
+    event_targets = []
+    event_catalog = EventCatalog()
+    numbered_product_targets = []
+    catalog_product_targets = []
     named_targets = []
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
+        if event_source_required(row):
+            if event_descriptor(row): event_targets.append(row)
+            continue
+        if numbered_product_source_scope(row):
+            desc = numbered_product_descriptor(row)
+            if desc:
+                wanted.add((desc['nameKey'], desc['set']))
+                numbered_product_targets.append((row, desc))
+            continue
+        if catalog_product_source_scope(row):
+            desc = catalog_product_descriptor(row)
+            if desc:
+                wanted.add((desc['nameKey'], desc['set']))
+                catalog_product_targets.append((row, desc))
+            continue
         if named_source_scope(row):
             desc = named_descriptor(row)
             if desc:
@@ -257,28 +290,38 @@ def build_proofs(cards, hareruya, at, source, source_at):
             if finish:
                 targets.append((row, code, finish))
     groups, identities = defaultdict(dict), {}
+    numbered_product_groups = defaultdict(list)
+    promo_number_groups = defaultdict(list)
+    catalog_product_groups = defaultdict(list)
     named_list_groups = defaultdict(dict)
     ampersand_groups = defaultdict(dict)
     need_surge_catalog = any(code == '40k' for _, code in wanted)
-    need_sld_catalog = any(code == 'sld' for _, code in wanted)
+    need_sld_catalog = any(code == 'sld' for _, code in wanted) or any(r.get('language') == 'EN' and r.get('set') == 'SLD' for r in hareruya.get('items', []))
     official_set_names = set()
     named_treatment_groups = defaultdict(set)
     for card in with_secret_lair_aliases(cards, alias_targets):
+        event_catalog.add(card)
         if card.get('set') and card.get('set_name'):
             official_set_names.add((card['set'], card['set_name']))
-        for treatment in ('silverfoil', 'ripplefoil'):
+        for treatment in STRICT_NAMED_TREATMENTS:
             if official_treatment_supported(card, treatment):
                 named_treatment_groups[(card['set'], number(card.get('collector_number')), treatment)].add(card['id'])
         if not isinstance(card.get("finishes"), list) or not card.get("lang") or not card.get("set") or not card.get("collector_number"):
             raise ValueError("incomplete bulk print record; uniqueness cannot be established")
         if card.get("lang") != "en":
             continue
+        if card.get('set') in NUMBERED_PRODUCT_SETS:
+            numbered_product_groups[card['set']].append({k: card.get(k) for k in FIELDS})
+        if card.get('set') in CK_SET_SUFFIX_SETS:
+            promo_number_groups[(card['set'], number(card['collector_number']))].append({k: card.get(k) for k in FIELDS})
+        if card.get('set') in CATALOG_PRODUCT_SETS:
+            catalog_product_groups[card['set']].append({k: card.get(k) for k in FIELDS})
         if card.get('set') == 'plst' and str(card.get('collector_number', '')).split('-', 1)[0].lower() in NAMED_PRODUCT_SETS:
             named_list_groups[card['collector_number']][card['id']] = {k: card.get(k) for k in FIELDS}
         if card.get('set')=='pafr':
             ampersand_groups[ampersand_number_group(card.get('collector_number'))][card['id']] = {k: card.get(k) for k in FIELDS}
         keys = {(key, card.get("set")) for key in card_name_keys(card)} & wanted
-        if not keys and not (need_surge_catalog and card.get('set') == '40k') and not (need_sld_catalog and card.get('set') == 'sld'):
+        if not keys and not event_official_required(card) and not (need_surge_catalog and card.get('set') == '40k') and not (need_sld_catalog and card.get('set') == 'sld'):
             continue
         exact = {k:card.get(k) for k in FIELDS}
         exact["promo_types"] = card.get("promo_types") or []
@@ -290,12 +333,33 @@ def build_proofs(cards, hareruya, at, source, source_at):
         updated = with_category_set_name(exact, set_names)
         exact.clear()
         exact.update(updated)
-        for treatment in ('silverfoil', 'ripplefoil'):
+        for treatment in STRICT_NAMED_TREATMENTS:
             if official_treatment_supported(exact, treatment):
                 exact['namedTreatmentUnique'] = {'complete': True, 'treatment': treatment,
                     'method': 'completeOfficialNumberTreatmentGroup',
                     'matchingIds': sorted(named_treatment_groups[(exact['set'], number(exact['collector_number']), treatment)])}
+    event_catalog.finish()
     resolutions = {}
+    for row in event_targets:
+        group = event_catalog.group(row, source_at)
+        resolutions[event_resolution_key(row)] = {**group, 'source': source,
+            'sourceUpdatedAt': source_at, 'acquiredAt': at, 'method': 'completeOfficialEventProductGroup'}
+        if len(group['cards']) == 1:
+            exact = identities.get(group['cards'][0]['id'])
+            if exact is not None: exact['hareruyaEventCandidates'] = group
+    sld_exact_proofs = build_sld_exact_proofs(identities.values(), source, source_at)
+    for sid, proof in sld_exact_proofs.items():
+        identities[sid]['sldExactProof'] = proof
+    for original_row in hareruya.get('items', []):
+        if original_row.get('language') != 'EN' or original_row.get('set') != 'SLD':
+            continue
+        row = repair_stored_title_names(original_row)
+        matches = [p for p in sld_exact_proofs.values() if sld_exact_source_evidence(row, p)]
+        if len(matches) == 1:
+            resolutions[sld_exact_resolution_key(row)] = {
+                'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+                'checkedAt': source_at, 'complete': True, 'method': 'completeSLDExactNumberGroup',
+                'cards': matches[0]['officialGroup']}
     split_proofs = build_ck_foil_split_proofs(iter(identities.values()), source, source_at)
     rainbow_by_number = defaultdict(list)
     surge_by_number = defaultdict(list)
@@ -348,6 +412,10 @@ def build_proofs(cards, hareruya, at, source, source_at):
             'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
             'checkedAt': source_at, 'complete': True, 'method': 'officialDefaultCardsPromoPrints',
             'cards': group}
+        for exact in group:
+            if exact['set'] in CK_SET_SUFFIX_SETS:
+                exact['hareruyaPromoNumberCandidates'] = {'complete': True,
+                    'cards': promo_number_groups[(exact['set'], number(exact['collector_number']))]}
         # A numberless PRE title cannot use one saved card as its own proof.
         # Keep the complete official name/event group, without recursive fields.
         if not hareruya_promo_descriptor(row)['collectorNumber']:
@@ -382,6 +450,22 @@ def build_proofs(cards, hareruya, at, source, source_at):
         projection = [{k: c.get(k) for k in FIELDS} for c in group]
         for exact in group:
             exact['hareruya30ACandidates'] = {'complete': True, 'cards': projection}
+    for row, desc in numbered_product_targets:
+        group = list(numbered_product_groups[desc['set']])
+        resolutions[numbered_product_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at, 'checkedAt': source_at,
+            'complete': True, 'method': 'completeOfficialNumberedProductSet', 'cards': group}
+        for candidate in group:
+            exact = identities.get(candidate['id'])
+            if exact is not None: exact['hareruyaNumberedProductCandidates'] = {'complete': True, 'cards': group}
+    for row, desc in catalog_product_targets:
+        group = list(catalog_product_groups[desc['set']])
+        resolutions[catalog_product_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+            'checkedAt': source_at, 'complete': True, 'method': 'completeOfficialCatalogProductGroup', 'cards': group}
+        for candidate in group:
+            exact = identities.get(candidate['id'])
+            if exact is not None: exact['hareruyaCatalogProductCandidates'] = {'complete': True, 'cards': group}
     for row, desc in named_targets:
         group = list((ampersand_groups[ampersand_number_group(desc['collectorNumber'])] if desc['set']=='pafr' else groups[(desc['nameKey'], desc['set'])]).values())
         resolutions[named_resolution_key(row)] = {

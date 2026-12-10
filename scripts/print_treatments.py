@@ -4,11 +4,20 @@ import re
 from secret_lair_identity import (official_variation_aliases, strip_official_variation_names,
                                   FOIL_ONLY_PROMOS)
 
+EXPLICIT_NAMED_TREATMENTS = frozenset({
+    'firstplacefoil', 'fracturefoil', 'manafoil', 'chocobotrackfoil', 'oilslick',
+    'emblemfoil', 'facetfoil', 'dragonscalefoil', 'cosmicfoil', 'singularityfoil',
+})
+PRODUCT_PROVEN_TREATMENTS = frozenset({'doublerainbowfoil', 'outofsightfoil'})
+# Builders must independently establish complete current official-number and
+# current CK competitor groups before publishing these physical treatments.
+STRICT_NAMED_TREATMENTS = EXPLICIT_NAMED_TREATMENTS | {'silverfoil', 'ripplefoil'}
+
 SUPPORTED_TREATMENTS = frozenset({
     'nonfoil', 'foil', 'etched', 'halofoil', 'surgefoil', 'galaxyfoil',
     'confettifoil', 'raisedfoil', 'texturedfoil', 'neonink', 'gilded',
     'stepandcompleat', 'poolpartyfoil', 'gleaminggold', 'ripplefoil', 'silverfoil',
-})
+}) | EXPLICIT_NAMED_TREATMENTS | PRODUCT_PROVEN_TREATMENTS
 supported_treatments = SUPPORTED_TREATMENTS
 HARERUYA_TAGS = {
     'foil': 'foil', 'エッチング・foil': 'etched', 'ハロー・foil': 'halofoil',
@@ -18,6 +27,13 @@ HARERUYA_TAGS = {
     '箔押し・foil': 'gilded', 's&c・foil': 'stepandcompleat',
     'pool party・foil': 'poolpartyfoil',
     'リップル・foil': 'ripplefoil', '銀幕・foil': 'silverfoil',
+    'ファーストプレイス・foil': 'firstplacefoil', 'フラクチャー・foil': 'fracturefoil',
+    'マナ・foil': 'manafoil', 'チョコボトラック・foil': 'chocobotrackfoil',
+    'オイルスリック・foil': 'oilslick', 'ロゴ入り版・foil': 'emblemfoil',
+    'ファセット・foil': 'facetfoil', 'ドラゴンスケイル・foil': 'dragonscalefoil',
+    'コズミック・foil': 'cosmicfoil', 'シンギュラリティ・foil': 'singularityfoil',
+    'ダブルレインボウ・foil': 'doublerainbowfoil',
+    'out of sight・foil': 'outofsightfoil',
 }
 CK_PATTERNS = {
     'etched': r'\b(?:foil[\s-]+etched|etched(?:[\s-]+foil)?)\b',
@@ -34,18 +50,93 @@ CK_PATTERNS = {
     'gleaminggold': r'\bgleaming[\s-]+gold[\s-]+foil\b',
     'ripplefoil': r'\bripple[\s-]+foil\b',
     'silverfoil': r'\bsilver(?:[\s-]+screen)?[\s-]+foil\b',
+    'firstplacefoil': r'\bfirst[\s-]+place[\s-]+foil\b',
+    'fracturefoil': r'\bfracture[\s-]+foil\b',
+    'manafoil': r'\bmana[\s-]+foil\b',
+    'chocobotrackfoil': r'\bchocobo[\s-]+track[\s-]+foil\b',
+    'oilslick': r'\boil[\s-]+slick\b',
+    'emblemfoil': r'\bemblem[\s-]+foil\b',
+    'facetfoil': r'\bfacet[\s-]+foil\b',
+    'dragonscalefoil': r'\bdragonscale[\s-]+foil\b',
+    'cosmicfoil': r'\bcosmic[\s-]+foil\b',
+    'singularityfoil': r'\bsingularity[\s-]+foil\b',
 }
 # Any remaining treatment, signing, numbering or source-specific variant must
 # stay unaligned. A recognized finish never excuses another unknown marker.
 UNSUPPORTED = re.compile(
     r'serial|signed|signature|etched|surge|textured|galaxy|gilded|confetti|fracture|'
     r'double.?rainbow|step.and.compleat|neon|halo|mana.?foil|ripple|silver.?foil|silver.?screen|リップル|銀幕|'
-    r'raised|pool.party|out.of.sight|dazzle|oil.?slick|gleaming.?gold|headliner|きらめく黄金|ヘッドライナー|\b\d+\s*/\s*\d+\b|シリアル|サイン|エッチング|サージ|'
+    r'raised|pool.party|out.of.sight|dazzle|oil.?slick|first.?place|chocobo.?track|emblem.?foil|facet.?foil|'
+    r'dragonscale|cosmic|singularity|ファーストプレイス|フラクチャー|マナ・|チョコボトラック|オイルスリック|'
+    r'ロゴ入り|ファセット|ドラゴンスケイル|コズミック|シンギュラリティ|'
+    r'gleaming.?gold|headliner|きらめく黄金|ヘッドライナー|\b\d+\s*/\s*\d+\b|シリアル|サイン|エッチング|サージ|'
     r'テクスチャ|ギャラクシー|ダブルレインボウ|金箔|箔押し|ハロー|レイズド|'
     r'ドラフト・セットブースター|コレクター.*ブースター|prerelease|promopack|stamp|'
     r'プレリ|プロモ|記念|FNM|アリーナ|ジャッジ|ボックス|\bBOX\b|大判|エラーカード', re.I)
 PROMO_TREATMENTS = {**{name: name for name in SUPPORTED_TREATMENTS - {'foil', 'nonfoil', 'etched', 'poolpartyfoil'}},
                     'textured': 'texturedfoil', 'dazzlefoil': 'poolpartyfoil'}
+
+_NAMED_PROMOS = {
+    'firstplacefoil': ({'firstplacefoil'}, {'boxtopper', 'boosterfun'}),
+    'fracturefoil': ({'fracturefoil'}, {'japanshowcase', 'boosterfun', 'universesbeyond'}),
+    'manafoil': ({'manafoil'}, {'boosterfun'}),
+    'chocobotrackfoil': ({'chocobotrackfoil'}, {'universesbeyond', 'ffiv', 'ffv', 'ffvi', 'ffvii',
+                        'ffviii', 'ffix', 'ffx', 'ffxi', 'ffxii', 'ffxiii', 'ffxiv', 'ffxv', 'ffxvi'}),
+    'oilslick': ({'oilslick', 'raisedfoil'}, set()),
+    'emblemfoil': ({'embossed'}, {'universesbeyond', 'boosterfun'}),
+    'facetfoil': ({'facetfoil'}, set()),
+    'dragonscalefoil': ({'dragonscalefoil'}, {'boosterfun'}),
+    'cosmicfoil': ({'cosmicfoil'}, {'headliner', 'universesbeyond', 'boosterfun'}),
+    'singularityfoil': ({'singularityfoil'}, {'headliner', 'poster', 'boosterfun'}),
+}
+
+
+def _strict_source_markers(markers):
+    """New tags never excuse unknown styles, stamping or extra conditions."""
+    if markers.count('【EN】') != 1:
+        return False
+    rest = markers.replace('【EN】', '')
+    for style in ('ボーダーレス', 'ショーケース', 'フルアート', 'テキストレス'):
+        token = f'■{style}■'
+        if rest.count(token) > 1:
+            return False
+        rest = rest.replace(token, '')
+    rest = re.sub(r'^\s*\(\d+[A-Za-z★*]*\)', '', rest)
+    rest = re.sub(r'^\s*(?:/\s*)?\[[A-Z0-9]{2,5}(?:-BF)?\]', '', rest)
+    return bool(re.fullmatch(r'\s*(?:(?:[白青黒赤緑金茶無]|土地)[CURM]?)?\s*', rest))
+
+
+def _named_ck_markers_match(card, exact, treatment, markers):
+    if (not exact or exact.get('id') != card.get('scryfallId')
+            or not official_treatment_supported(exact, treatment)
+            or not named_ck_names_match(card, exact)):
+        return False
+    if re.search(r'japanese|\bJPN\b|chinese|korean|phyrexian|german|french|italian|spanish|portuguese|russian|foreign',
+                 str(card.get('edition') or '') + ' ' + str(card.get('variation') or ''), re.I):
+        return False
+    canonical = lambda n: (str(n or '').lower().replace('★', '*').lstrip('0') or '0')
+    if (str(card.get('scryfallSet') or '').lower() != exact.get('set')
+            or not card.get('collectorNumber')
+            or canonical(card['collectorNumber']) != canonical(exact.get('collector_number'))):
+        return False
+    prefix = re.match(r'^\s*(\d+[A-Za-z★*]?)\s*-\s*', markers)
+    if prefix:
+        if canonical(prefix[1]) != canonical(exact.get('collector_number')):
+            return False
+        markers = markers[prefix.end():]
+    styles = (
+        (r'\bjapan\s+showcase\b', 'japanshowcase' in (exact.get('promo_types') or [])
+         and 'showcase' in (exact.get('frame_effects') or [])),
+        (r'\bborderless\b', exact.get('border_color') == 'borderless'),
+        (r'\bfull\s+art\b', exact.get('full_art') is True),
+        (r'\btextless\b', exact.get('textless') is True),
+    )
+    for pattern, supported in styles:
+        occurrences = re.findall(pattern, markers, re.I)
+        if len(occurrences) > 1 or occurrences and not supported:
+            return False
+        markers = re.sub(pattern, '', markers, flags=re.I)
+    return bool(re.fullmatch(r'[\s-]*', markers))
 
 
 def scryfall_finish(treatment):
@@ -105,6 +196,8 @@ def hareruya_treatment(title):
         treatment = 'gleaminggold'
         markers = markers.replace('■きらめく黄金■', '').replace('(ヘッドライナー)', '')
     if UNSUPPORTED.search(markers) or re.search(r'\bfoil\b', markers, re.I):
+        return None
+    if treatment in EXPLICIT_NAMED_TREATMENTS | PRODUCT_PROVEN_TREATMENTS and not _strict_source_markers(markers):
         return None
     return treatment
 
@@ -183,6 +276,8 @@ def ck_treatment(card, exact=None):
                                  and 'etched' in (exact.get('finishes') or []))
         if ordinary or not (card.get('foil') is True or etched_legacy_boolean):
             return None
+        if found[0] in EXPLICIT_NAMED_TREATMENTS:
+            return found[0] if _named_ck_markers_match(card, exact, found[0], markers) else None
         if found[0] in ('ripplefoil', 'silverfoil'):
             if anchored and not named_ck_names_match(card, exact):
                 return None
@@ -242,6 +337,19 @@ def official_treatment_supported(exact, treatment):
     finish = scryfall_finish(treatment)
     if (not exact or not finish or exact.get('lang') != 'en' or exact.get('oversized')
             or finish not in (exact.get('finishes') or [])):
+        return False
+    # A generic foil / rainbowfoil record cannot establish the product's
+    # Double Rainbow process. Only the separately validated product proof can.
+    if treatment in PRODUCT_PROVEN_TREATMENTS:
+        return False
+    if treatment in EXPLICIT_NAMED_TREATMENTS:
+        required, extra = _NAMED_PROMOS[treatment]
+        promos = set(exact.get('promo_types') or [])
+        return bool(exact.get('digital') is False and exact.get('oversized') is False
+                    and set(exact.get('finishes') or []) == {'foil'}
+                    and required <= promos <= required | extra
+                    and (treatment != 'emblemfoil' or exact.get('set') == 'rex'))
+    if treatment == 'foil' and exact.get('set') == 'rex' and 'embossed' in (exact.get('promo_types') or []):
         return False
     if treatment == 'gleaminggold' and 'gleaminggold' not in (exact.get('promo_types') or []):
         return False

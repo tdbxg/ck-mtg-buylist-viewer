@@ -1,3 +1,12 @@
+from hareruya_event_identity import (EventCatalog, GOLD_DIRECTORIES, event_number,
+    event_source_required, event_descriptor, event_resolution_key, resolve_event_product,
+    event_official_required, event_pair_evidence, revalidate_event_evidence, ck_event_finish,
+    event_ck_index, event_ck_claims, event_physical_index, event_conflicting_claims,
+    source_identity as event_source_identity)
+from hareruya_sld_product_identity import (build_sld_exact_proofs, sld_exact_source_evidence,
+    ck_sld_exact_matches, sld_exact_pair_evidence, sld_exact_ck_claims,
+    sld_exact_resolution_key, resolve_sld_exact, revalidate_sld_exact_evidence,
+    SOURCE_FIELDS as SLD_EXACT_SOURCE_FIELDS, sld_product_number, sld_exact_finish, sld_exact_source_fields, sld_product_evidence_required)
 """Maintain exact-print EN/NM CK retail-to-Hareruya buy-price opportunities."""
 
 import argparse
@@ -25,9 +34,9 @@ from token_print_identity import (token_print_name_aliases, is_exact_english_tok
                                   has_explicit_japanese_token_label)
 from print_treatments import (hareruya_treatment, ck_treatment,
                               official_treatment_supported, scryfall_finish, ck_print_number_conflict,
-                              dbl_product_evidence)
+                              dbl_product_evidence, STRICT_NAMED_TREATMENTS)
 from hareruya_promo_identity import (hareruya_promo_descriptor, resolve_hareruya_promo,
-                                     official_promo_type, ck_promo_evidence, promo_pair_evidence)
+                                     official_promo_type, ck_promo_evidence, promo_pair_evidence, CK_SET_SUFFIX_SETS)
 from hareruya_rainbow_identity import (resolve_hareruya_rainbow, hareruya_rainbow_evidence,
                                        ck_rainbow_pair_matches)
 from hareruya_category_identity import (category_descriptor, resolve_hareruya_category,
@@ -43,6 +52,18 @@ from hareruya_30a_identity import (thirtieth_descriptor, thirtieth_name_row, res
 from hareruya_named_product_identity import (TARGET_SETS as NAMED_PRODUCT_SETS, named_source_scope,
     named_descriptor, named_number, named_pair_evidence, resolve_named_product, ck_named_finish,
     proven_other_list_product, named_official_required, named_physical_index, named_conflicting_claims)
+
+from hareruya_catalog_product_identity import (TARGET_SETS as CATALOG_PRODUCT_SETS,
+    catalog_product_source_scope, catalog_product_descriptor, catalog_product_number,
+    catalog_product_official_required, catalog_product_pair_evidence, resolve_catalog_product,
+    ck_catalog_product_finish, catalog_product_physical_index, catalog_product_conflicting_claims,
+    revalidate_catalog_product_evidence, source_identity as catalog_product_source_identity)
+
+from hareruya_numbered_product_identity import (TARGET_SETS as NUMBERED_PRODUCT_SETS,
+    numbered_product_source_scope, numbered_product_descriptor, numbered_product_official_required,
+    numbered_product_pair_evidence, resolve_numbered_product, ck_numbered_product_finish,
+    numbered_ck_claim_index, numbered_ck_conflicting_claims, revalidate_numbered_product_evidence,
+    source_identity as numbered_product_source_identity)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -138,6 +159,10 @@ def without_names(title):
 
 
 def category_number(value, set_code=''):
+    if str(set_code).lower() == 'sld' and str(value or '').upper().startswith('IFIYW-'):
+        return sld_product_number(value)
+    if str(set_code).upper() in GOLD_DIRECTORIES: return event_number(value)
+    if str(set_code).lower() == 'puma': return catalog_product_number(value, set_code)
     # MED's GR/RA/WS subrelease prefix is part of its printing identity.
     return named_number(value, set_code) if str(set_code).lower() == 'med' else original_category_number(value, set_code)
 
@@ -148,6 +173,12 @@ def resolution_key(row, code, finish):
 
 def hareruya_identity(row, resolutions=None, at=None):
     row = repair_stored_title_names(row)
+    if event_source_required(row):
+        return resolve_event_product(row, resolutions, at)
+    if numbered_product_source_scope(row):
+        return resolve_numbered_product(row, resolutions, at)
+    if catalog_product_source_scope(row):
+        return resolve_catalog_product(row, resolutions, at)
     if named_source_scope(row):
         return resolve_named_product(row, resolutions, at)
     if thirtieth_descriptor(row):
@@ -181,6 +212,9 @@ def hareruya_identity(row, resolutions=None, at=None):
         return resolve_hareruya_promo(row, resolutions, at)
     if category_descriptor(row):
         return resolve_hareruya_category(row, resolutions, at)
+    repaired_sld = resolve_sld_exact(row, resolutions, at)
+    if repaired_sld is not None:
+        return repaired_sld
     finish = hareruya_treatment(title)
     if finish is None:
         return None, "variantUnverified" if '【アルターネイト版】' in markers else "specialFinish"
@@ -245,6 +279,15 @@ def hareruya_identity(row, resolutions=None, at=None):
 
 
 def ck_key(row, exact=None):
+    sld_exact = (exact or {}).get("sldExactProof")
+    if sld_exact:
+        return ("sld", sld_product_number(exact["collector_number"]), sld_exact_finish(row, sld_exact))
+    if event_official_required(exact):
+        return (exact['set'], event_number(exact.get('collector_number')), ck_event_finish(row, exact))
+    if numbered_product_official_required(exact):
+        return (exact['set'], number(exact.get('collector_number')), ck_numbered_product_finish(row, exact))
+    if catalog_product_official_required(exact):
+        return (exact['set'], catalog_product_number(exact.get('collector_number'), exact['set']), ck_catalog_product_finish(row, exact))
     if named_official_required(exact):
         return (exact['set'], named_number(exact.get('collector_number'), exact['set']), ck_named_finish(row, exact))
     if thirtieth_official_required(exact):
@@ -266,17 +309,35 @@ def ck_identity_index(cards, identities=None):
     from hareruya_bulk_prints import repair_ck_foil_split
     splits = {sid: exact['ckFoilSplitEvidence'] for sid, exact in (identities or {}).items()
               if exact.get('ckFoilSplitEvidence')}
+    cards = list(cards)
+    event_claim_index = event_ck_index(cards)
+    event_physical = event_physical_index((identities or {}).values())
+    for exact in (identities or {}).values():
+        if event_official_required(exact): exact['hareruyaEventCKClaims'] = event_ck_claims(exact, event_claim_index)
     index, unknown = defaultdict(list), defaultdict(list)
+    numbered_claims = numbered_ck_claim_index(cards, (identities or {}).values())
+    catalog_claims = catalog_product_physical_index((identities or {}).values())
     named_claims = named_physical_index((identities or {}).values())
+    sld_exact_proofs = {sid: exact['sldExactProof'] for sid, exact in (identities or {}).items()
+                        if exact.get('sldExactProof')}
     for card in cards:
         card = repair_ck_foil_split(card, splits)
         exact = (identities or {}).get(card.get('scryfallId'))
+        for sid, status in sld_exact_ck_claims(card, sld_exact_proofs):
+            if status == 'unknown':
+                unknown[('sld', sld_product_number(sld_exact_proofs[sid]['targetIdentity']['collector_number']))].append(card)
         other = (exact or {}).get('namedOtherProductCandidates') or {}
         if other.get('complete') is True and proven_other_list_product(card, exact, other.get('cards')):
             continue
+        for target in event_conflicting_claims(card, event_physical):
+            unknown[(target['set'], event_number(target['collector_number']))].append(card)
+        for target in numbered_ck_conflicting_claims(card, numbered_claims):
+            unknown[(target['set'], number(target['collector_number']))].append(card)
+        for target in catalog_product_conflicting_claims(card, catalog_claims):
+            unknown[(target['set'], catalog_product_number(target['collector_number'], target['set']))].append(card)
         for target in named_conflicting_claims(card, named_claims):
             unknown[(target['set'], named_number(target['collector_number'], target['set']))].append(card)
-        if not named_official_required(exact) and ck_print_number_conflict(card, exact):
+        if not (event_official_required(exact) or named_official_required(exact) or catalog_product_official_required(exact)) and ck_print_number_conflict(card, exact):
             continue
         identity = ck_key(card, exact)
         index[identity].append(card)
@@ -296,6 +357,8 @@ def compact_retail(raw, metadata, requested, at, identities=None):
     splits = {sid: exact['ckFoilSplitEvidence'] for sid, exact in (identities or {}).items()
               if exact.get('ckFoilSplitEvidence')}
     requested_physical = {identity[:2] for identity in requested}
+    sld_exact_proofs = {sid: exact['sldExactProof'] for sid, exact in (identities or {}).items()
+                        if exact.get('sldExactProof')}
     by_sku = {r["sku"]: r for r in metadata["cards"]}
     cards = []
     unmapped = 0
@@ -315,7 +378,14 @@ def compact_retail(raw, metadata, requested, at, identities=None):
         # exact official record is available later for alias-aware grouping;
         # selecting a finish here would lose literal alternate-name evidence.
         exact = (identities or {}).get(card.get('scryfallId'))
-        if ck_key(card, exact if named_official_required(exact) else None)[:2] in requested_physical:
+        if (ck_key(card, exact if event_official_required(exact) or named_official_required(exact) or catalog_product_official_required(exact) or (exact or {}).get('sldExactProof') else None)[:2] in requested_physical
+                # Retain contradictory current CK claims anchored to this SID,
+                # even when their original set/number is wrong. Later source and
+                # market checks must see and reject the competing claim.
+                or (exact and (numbered_product_official_required(exact) or exact.get('set') in CK_SET_SUFFIX_SETS)
+                    and (exact['set'], number(exact.get('collector_number'))) in requested_physical)
+                or any(('sld', sld_product_number(sld_exact_proofs[sid]['targetIdentity']['collector_number'])) in requested_physical
+                       for sid, _ in sld_exact_ck_claims(card, sld_exact_proofs))):
             cards.append(card)
     return {"meta": {"capturedAt": at, "sourceCreatedAtRaw": raw["meta"].get("created_at"),
                      "source": CK_URL, "rawProducts": len(raw["data"]), "unmappedProducts": unmapped}, "cards": cards}
@@ -417,6 +487,17 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), category_number(exact.get("collector_number"), exact.get('set'))) != identity[:2]:
         return False
+    if event_source_required(row) or event_official_required(exact):
+        return bool(event_pair_evidence(row, card, exact, exact.get('hareruyaEventCandidates'), exact.get('hareruyaEventCKClaims')))
+    if numbered_product_source_scope(row) or numbered_product_official_required(exact):
+        group = exact.get('hareruyaNumberedProductCandidates') or {}
+        return bool(group.get('complete') is True and numbered_product_pair_evidence(row, card, exact, group.get('cards')))
+    if catalog_product_source_scope(row) or catalog_product_official_required(exact):
+        group = exact.get('hareruyaCatalogProductCandidates') or {}
+        return bool(group.get('complete') is True and catalog_product_pair_evidence(row, card, exact, group.get('cards')))
+    if exact.get('sldExactProof'):
+        proof = sld_exact_pair_evidence(row, card, exact['sldExactProof'])
+        return bool(proof and proof['finish'] == identity[2])
     if named_source_scope(row) or named_official_required(exact):
         group = exact.get('hareruyaNamedProductCandidates') or {}
         return bool(group.get('complete') is True and named_pair_evidence(row, card, exact, group.get('cards')))
@@ -455,7 +536,7 @@ def valid_print(row, card, identity, exact):
     if hareruya_promo_descriptor(row):
         proof = promo_pair_evidence(row, card, exact)
         return bool(proof and proof['finish'] == identity[2])
-    if identity[2] in ('silverfoil', 'ripplefoil'):
+    if identity[2] in STRICT_NAMED_TREATMENTS:
         group = exact.get('namedTreatmentUnique') or {}
         if (group.get('complete') is not True or group.get('treatment') != identity[2]
                 or group.get('matchingIds') != [exact['id']]):
@@ -471,7 +552,7 @@ def treatment_evidence(row, card, identity, exact):
             'scryfallId': exact['id'], 'officialFinish': scryfall_finish(identity[2]),
             'evidenceBasis': 'explicitBothSourcesAndOfficialPhysicalPrint',
             'officialPromoTypes': exact.get('promo_types') or []}
-    if identity[2] in ('ripplefoil', 'silverfoil'):
+    if identity[2] in STRICT_NAMED_TREATMENTS:
         evidence['officialIdentityGroup'] = exact.get('namedTreatmentUnique')
         evidence['ckSourceFields'] = {k: card.get(k) for k in
             ('sku', 'scryfallId', 'scryfallSet', 'collectorNumber', 'name', 'ckName', 'edition', 'foil', 'variation')}
@@ -630,6 +711,22 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1].update(currentComparison=False, reverseCurrent=False, reverseEligible=False)
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            sld_exact = sld_exact_pair_evidence(row, card, exact.get('sldExactProof'))
+            if sld_exact:
+                rows[-1]['sldExactEvidence'] = sld_exact
+                rows[-1]['identityMethod'] = 'explicitSLDExactPhysicalProduct'
+            event = event_pair_evidence(row, card, exact, exact.get('hareruyaEventCandidates'), exact.get('hareruyaEventCKClaims'))
+            if event:
+                rows[-1]['eventEvidence'] = event
+                rows[-1]['identityMethod'] = 'explicitEventProductCompleteOfficialAndCKGroups'
+            numbered = numbered_product_pair_evidence(row, card, exact, (exact.get('hareruyaNumberedProductCandidates') or {}).get('cards'))
+            if numbered:
+                rows[-1]['numberedProductEvidence'] = numbered
+                rows[-1]['identityMethod'] = 'explicitNumberedBorderlessBoxTopper'
+            product = catalog_product_pair_evidence(row, card, exact, (exact.get('hareruyaCatalogProductCandidates') or {}).get('cards'))
+            if product:
+                rows[-1]['catalogProductEvidence'] = product
+                rows[-1]['identityMethod'] = 'explicitCatalogProductCompletePhysicalGroup'
             named = named_pair_evidence(row, card, exact, (exact.get('hareruyaNamedProductCandidates') or {}).get('cards'))
             if named:
                 rows[-1]['namedProductEvidence'] = named
@@ -668,7 +765,7 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
                 rows[-1]['ckIdentityRepairEvidence'] = card['ckIdentityRepairEvidence']
                 rows[-1]['ckSourceIdentity'] = {'scryfallId': card['sourceScryfallId'],
                     'collectorNumber': card['sourceCollectorNumber'], 'set': card['sourceScryfallSet']}
-            physical = embedded_print(row)
+            physical = None if rows[-1].get("sldExactEvidence") else embedded_print(row)
             if physical:
                 rows[-1]['identityMethod'] = 'explicitOriginalSetCollector'
                 rows[-1]['embeddedPrintEvidence'] = {
@@ -725,7 +822,18 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "hareruyaUrl": f"https://www.hareruyamtg.com/ja/purchase/detail/{row['productId']}?lang=EN",
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
+        sld_exact = sld_exact_pair_evidence(row, card, exact.get('sldExactProof'))
+        if sld_exact:
+            items[-1]['sldExactEvidence'] = sld_exact
         rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+        event = event_pair_evidence(row, card, exact, exact.get('hareruyaEventCandidates'), exact.get('hareruyaEventCKClaims'))
+        if event: items[-1]['eventEvidence'] = event
+        numbered = numbered_product_pair_evidence(row, card, exact, (exact.get('hareruyaNumberedProductCandidates') or {}).get('cards'))
+        if numbered:
+            items[-1]['numberedProductEvidence'] = numbered
+        product = catalog_product_pair_evidence(row, card, exact, (exact.get('hareruyaCatalogProductCandidates') or {}).get('cards'))
+        if product:
+            items[-1]['catalogProductEvidence'] = product
         named = named_pair_evidence(row, card, exact, (exact.get('hareruyaNamedProductCandidates') or {}).get('cards'))
         if named:
             items[-1]['namedProductEvidence'] = named

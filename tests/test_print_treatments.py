@@ -4,7 +4,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from print_treatments import (SUPPORTED_TREATMENTS, HARERUYA_TAGS, hareruya_treatment,
-                              ck_treatment, official_treatment_supported, scryfall_finish, ck_print_number_conflict)
+                              ck_treatment, official_treatment_supported, scryfall_finish, ck_print_number_conflict,
+                              EXPLICIT_NAMED_TREATMENTS, STRICT_NAMED_TREATMENTS,
+                              PRODUCT_PROVEN_TREATMENTS)
 
 
 class TreatmentTests(unittest.TestCase):
@@ -12,6 +14,90 @@ class TreatmentTests(unittest.TestCase):
         return {'id': 'sid', 'name': 'Example', 'lang': 'en', 'set': 'sld',
                 'collector_number': '1', 'finishes': ['nonfoil', 'foil', 'etched'],
                 'promo_types': [], **updates}
+
+    def new_finish_case(self, treatment):
+        tag, marker, promos, style = {
+            'firstplacefoil': ('ファーストプレイス・Foil', 'First-Place Foil', ['firstplacefoil', 'boxtopper'], ''),
+            'fracturefoil': ('フラクチャー・Foil', 'Japan Showcase Fracture Foil', ['fracturefoil', 'japanshowcase'], '■ショーケース■'),
+            'manafoil': ('マナ・Foil', 'Borderless Mana Foil', ['manafoil', 'boosterfun'], '■ボーダーレス■'),
+            'chocobotrackfoil': ('チョコボトラック・Foil', 'Chocobo Track Foil', ['chocobotrackfoil', 'universesbeyond', 'ffxiv'], '■ボーダーレス■'),
+            'oilslick': ('オイルスリック・Foil', 'Oil Slick', ['oilslick', 'raisedfoil'], ''),
+            'emblemfoil': ('ロゴ入り版・Foil', 'Emblem Foil', ['embossed', 'universesbeyond', 'boosterfun'], '■ボーダーレス■'),
+            'facetfoil': ('ファセット・Foil', 'Borderless Facet Foil', ['facetfoil'], '■ボーダーレス■'),
+            'dragonscalefoil': ('ドラゴンスケイル・Foil', 'Dragonscale Foil', ['dragonscalefoil', 'boosterfun'], '■ボーダーレス■'),
+            'cosmicfoil': ('コズミック・Foil', 'Textless Cosmic Foil', ['cosmicfoil', 'headliner'], '■テキストレス■'),
+            'singularityfoil': ('シンギュラリティ・Foil', 'Textless Singularity Foil', ['singularityfoil', 'headliner', 'poster'], '■テキストレス■'),
+        }[treatment]
+        exact = self.exact(set='abc', collector_number='123', finishes=['foil'],
+                           promo_types=promos, digital=False, oversized=False,
+                           frame_effects=['showcase'] if treatment == 'fracturefoil' else [],
+                           border_color='borderless' if treatment in ('manafoil', 'chocobotrackfoil', 'facetfoil', 'emblemfoil', 'dragonscalefoil') else 'black',
+                           full_art=False, textless=treatment in ('cosmicfoil', 'singularityfoil'))
+        if treatment == 'emblemfoil':
+            exact['set'] = 'rex'
+        card = {'sku': 'example', 'name': 'Example', 'ckName': 'Example', 'foil': True,
+                'scryfallId': 'sid', 'scryfallSet': exact['set'], 'collectorNumber': '123',
+                'variation': '0123 - ' + marker}
+        return f'【EN】【{tag}】(123){style}《Example》[ABC-BF] 青R', card, exact
+
+    def test_new_explicit_finishes_require_current_official_identity(self):
+        for treatment in sorted(EXPLICIT_NAMED_TREATMENTS):
+            title, card, exact = self.new_finish_case(treatment)
+            self.assertEqual(hareruya_treatment(title), treatment)
+            self.assertEqual(ck_treatment(card, exact), treatment)
+            self.assertTrue(official_treatment_supported(exact, treatment))
+            self.assertFalse(official_treatment_supported(exact, 'foil'))
+            self.assertIsNone(ck_treatment(card), treatment)
+            for bad in ({**card, 'scryfallId': 'other'}, {**card, 'scryfallSet': 'other'},
+                        {**card, 'collectorNumber': '124'}, {**card, 'ckName': 'Other'},
+                        {**card, 'name': 'Other'}, {**card, 'foil': False},
+                        {**card, 'edition': 'Japanese Variants'}, {**card, 'edition': 'Foreign'}):
+                self.assertIsNone(ck_treatment(bad, exact), bad)
+
+    def test_new_finish_unknown_extra_and_serialized_markers_do_not_disappear(self):
+        for treatment in sorted(EXPLICIT_NAMED_TREATMENTS):
+            title, card, exact = self.new_finish_case(treatment)
+            for suffix in (' Signed', ' 12/500', ' - Quantum', ' - Surge Foil', ' - Japanese', ' - Foil'):
+                self.assertIsNone(ck_treatment({**card, 'variation': card['variation'] + suffix}, exact))
+            for suffix in (' Signed', ' 12/500', ' Quantum', '(シリアル入り)', '■未知■'):
+                self.assertIsNone(heru := hareruya_treatment(title + suffix), (treatment, suffix, heru))
+            self.assertIsNone(hareruya_treatment(title.replace('【EN】', '【JP】')))
+            self.assertIsNone(hareruya_treatment(title.replace('【EN】', '【EN】【Foil】')))
+            self.assertIsNone(ck_treatment({**card, 'variation': card['variation'].replace('0123', '0124')}, exact))
+            for bad in ({**exact, 'promo_types': []}, {**exact, 'digital': True},
+                        {**exact, 'finishes': ['nonfoil']}, {**exact, 'lang': 'ja'},
+                        {**exact, 'promo_types': exact['promo_types'] + ['serialized']},
+                        {**exact, 'promo_types': exact['promo_types'] + ['unknownFinish']}):
+                self.assertFalse(official_treatment_supported(bad, treatment), bad)
+
+    def test_new_finish_frame_descriptions_are_corroborated(self):
+        for treatment in ('fracturefoil', 'manafoil'):
+            _, card, exact = self.new_finish_case(treatment)
+            bad = {**exact, 'promo_types': [treatment], 'frame_effects': [], 'border_color': 'black'}
+            self.assertIsNone(ck_treatment(card, bad))
+        _, card, exact = self.new_finish_case('firstplacefoil')
+        self.assertIsNone(ck_treatment({**card, 'variation': card['variation'] + ' Borderless'}, exact))
+        self.assertEqual(ck_treatment({**card, 'variation': card['variation'] + ' Borderless'},
+                                     {**exact, 'border_color': 'borderless'}), 'firstplacefoil')
+
+    def test_oil_slick_raised_is_one_specific_process_not_generic_raised_foil(self):
+        _, card, exact = self.new_finish_case('oilslick')
+        self.assertTrue(official_treatment_supported(exact, 'oilslick'))
+        self.assertFalse(official_treatment_supported(exact, 'raisedfoil'))
+        self.assertFalse(official_treatment_supported({**exact, 'promo_types': ['raisedfoil']}, 'oilslick'))
+        self.assertIsNone(ck_treatment({**card, 'variation': 'Oil Slick Raised Foil'}, exact))
+
+    def test_rex_emblem_is_not_an_ampersand_or_arbitrary_embossed_promo(self):
+        _, card, exact = self.new_finish_case('emblemfoil')
+        self.assertTrue(official_treatment_supported(exact, 'emblemfoil'))
+        for bad in ({**exact, 'set': 'pafr'}, {**exact, 'promo_types': ['embossed', 'instore']},
+                    {**exact, 'promo_types': ['embossed', 'serialized']}):
+            self.assertFalse(official_treatment_supported(bad, 'emblemfoil'))
+            self.assertIsNone(ck_treatment(card, bad))
+        amp = self.exact(set='pafr', finishes=['foil'], promo_types=['embossed', 'instore'])
+        self.assertTrue(official_treatment_supported(amp, 'foil'))
+        self.assertFalse(official_treatment_supported(exact, 'foil'))
+        self.assertEqual(STRICT_NAMED_TREATMENTS, EXPLICIT_NAMED_TREATMENTS | {'ripplefoil', 'silverfoil'})
 
     def test_explicit_source_tags_preserve_each_treatment(self):
         for tag, treatment in HARERUYA_TAGS.items():
@@ -33,7 +119,7 @@ class TreatmentTests(unittest.TestCase):
                    'texturedfoil': 'Textured Foil', 'neonink': 'Neon Ink Foil', 'gilded': 'Gilded Foil',
                    'stepandcompleat': 'Step-and-compleat Foil', 'poolpartyfoil': 'Pool Party Foil',
                    'gleaminggold': 'Gleaming Gold Foil', 'ripplefoil': 'Ripple Foil', 'silverfoil': 'Silver Foil'}
-        self.assertEqual(set(markers) | {'foil', 'nonfoil'}, set(SUPPORTED_TREATMENTS))
+        self.assertEqual(set(markers) | {'foil', 'nonfoil'} | EXPLICIT_NAMED_TREATMENTS | PRODUCT_PROVEN_TREATMENTS, set(SUPPORTED_TREATMENTS))
         for treatment, marker in markers.items():
             self.assertEqual(ck_treatment({'foil': True, 'variation': '1 - ' + marker}), treatment)
             self.assertIsNone(ck_treatment({'foil': False, 'variation': '1 - ' + marker}))
@@ -71,7 +157,33 @@ class TreatmentTests(unittest.TestCase):
         for promo in ('fracturefoil', 'manafoil', 'rainbowfoil', 'halofoil'):
             self.assertTrue(official_treatment_supported(self.exact(promo_types=[promo]), 'nonfoil'))
         self.assertFalse(official_treatment_supported(self.exact(promo_types=['manafoil', 'serialized']), 'nonfoil'))
-        self.assertIsNone(hareruya_treatment('【EN】【ダブルレインボウ・Foil】(1)《Example》[SLD]'))
+        self.assertEqual(hareruya_treatment('【EN】【ダブルレインボウ・Foil】(1)《Example》[SLD]'), 'doublerainbowfoil')
+
+    def test_double_rainbow_requires_external_product_proof_not_generic_foil_metadata(self):
+        title = '【EN】【ダブルレインボウ・Foil】(1896)《Example》[SLD]'
+        exact = self.exact(collector_number='1896', finishes=['foil'], promo_types=['rainbowfoil'])
+        card = {'scryfallId': 'sid', 'foil': True, 'variation': '1896 - Foil'}
+        self.assertEqual(hareruya_treatment(title), 'doublerainbowfoil')
+        self.assertEqual(scryfall_finish('doublerainbowfoil'), 'foil')
+        self.assertEqual(ck_treatment(card, exact), 'foil')
+        for promos in ([], ['rainbowfoil'], ['doublerainbowfoil'], ['serialized', 'rainbowfoil']):
+            self.assertFalse(official_treatment_supported({**exact, 'promo_types': promos}, 'doublerainbowfoil'))
+        self.assertIsNone(ck_treatment({**card, 'variation': '1896 - Double Rainbow Foil'}, exact))
+        for suffix in ('(シリアル入り)', ' 12/500', ' Signed', ' Unknown'):
+            self.assertIsNone(hareruya_treatment(title + suffix))
+
+    def test_out_of_sight_requires_external_product_proof_not_generic_foil_metadata(self):
+        title = '【EN】【Out of Sight・Foil】(2567)《Example》[SLD]'
+        exact = self.exact(collector_number='2567', finishes=['foil'], promo_types=['universesbeyond'])
+        card = {'scryfallId': 'sid', 'foil': True, 'variation': '2567 - Foil'}
+        self.assertEqual(hareruya_treatment(title), 'outofsightfoil')
+        self.assertEqual(scryfall_finish('outofsightfoil'), 'foil')
+        self.assertEqual(ck_treatment(card, exact), 'foil')
+        for promos in ([], ['universesbeyond'], ['outofsightfoil'], ['serialized']):
+            self.assertFalse(official_treatment_supported({**exact, 'promo_types': promos}, 'outofsightfoil'))
+        self.assertIsNone(ck_treatment({**card, 'variation': '2567 - Out of Sight Foil'}, exact))
+        for suffix in ('(シリアル入り)', ' 12/500', ' Signed', ' Unknown', '【Foil】'):
+            self.assertIsNone(hareruya_treatment(title + suffix))
 
     def test_explicit_ordinary_descriptions_do_not_allow_unknown_or_extra_treatments(self):
         for marker in ('0013 - Traditional Foil', '0436 - Traditional Foil - Extended Art',

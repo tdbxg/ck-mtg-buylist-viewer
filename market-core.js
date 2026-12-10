@@ -7,7 +7,7 @@
   function finishOf(row) {
     return row.finish || (row.foil == null ? 'unknown' : row.foil ? 'foil' : 'nonfoil');
   }
-  const SUPPORTED_FINISHES = ['nonfoil', 'foil', 'etched', 'halofoil', 'surgefoil', 'galaxyfoil', 'confettifoil', 'raisedfoil', 'texturedfoil', 'neonink', 'gilded', 'stepandcompleat', 'poolpartyfoil', 'gleaminggold', 'ripplefoil', 'silverfoil'];
+  const SUPPORTED_FINISHES = ['nonfoil', 'foil', 'etched', 'halofoil', 'surgefoil', 'galaxyfoil', 'confettifoil', 'raisedfoil', 'texturedfoil', 'neonink', 'gilded', 'stepandcompleat', 'poolpartyfoil', 'gleaminggold', 'ripplefoil', 'silverfoil', 'firstplacefoil', 'fracturefoil', 'manafoil', 'chocobotrackfoil', 'oilslick', 'emblemfoil', 'facetfoil', 'dragonscalefoil', 'cosmicfoil', 'singularityfoil', 'doublerainbowfoil', 'outofsightfoil'];
   function matchesFinish(row, selected) {
     const finish = finishOf(row);
     return !selected || (selected === 'special'

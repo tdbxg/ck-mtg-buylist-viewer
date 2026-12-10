@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import hareruya_catalog_category_identity as directory_identity
 
 import test_japan_market_builder as market_fixture
 import test_hareruya_sld_star_identity as star_fixture
@@ -158,8 +160,15 @@ class DirectoryMarketTests(unittest.TestCase):
                     elif mode == 'official_rival': official.append({**official[0], 'id': 'rival', 'promo_types': ['unknown']})
                     elif mode == 'wrong_directory_proof': saved['catalogCategoryEvidence']['directoryProof']['page']['bodySha256'] = '0' * 64
                     elif mode == 'wrong_official_proof': saved['catalogCategoryEvidence']['official']['set_name'] = 'Other'
-                    rows, quotes = self.render(data, official)
-                    self.assertEqual(rows, []); self.assertFalse(any(q['verified'] for q in quotes))
+                    if mode in ('canonical_set', 'canonical_set_title') and product in ('22924', '23374'):
+                        # CMA is now bound to the actual Commander's Arsenal
+                        # directory; rewriting the source label cannot bypass
+                        # its stricter current-product publication gate.
+                        with self.assertRaisesRegex(ValueError, 'Catalog-product source/runtime mismatch'):
+                            self.render(data, official)
+                    else:
+                        rows, quotes = self.render(data, official)
+                        self.assertEqual(rows, []); self.assertFalse(any(q['verified'] for q in quotes))
 
     def test_current_ck_conflicts_block_routes_and_recent_conflicts_keep_old_quotes(self):
         for product in PRODUCTS:
@@ -206,7 +215,19 @@ class DirectoryConflictTests(unittest.TestCase):
     render = star_fixture.SLDStarPipelineTests.render
 
     def fixture(self, same_price=False, stock=3, invalid_source=False):
-        ex = example('23779'); row, canonical, ck = ex['source'], ex['canonicalSource'], ex['ck']
+        ex = example('23779'); row, ck = ex['source'], ex['ck']
+        # Two explicitly synthetic products from the SAME proven directory.
+        # Real PID 22906 is Commander's Arsenal, a different physical printing,
+        # so it must no longer serve as a same-print duplicate of PID 23779.
+        canonical = copy.deepcopy(row)
+        canonical['productId'] = '99923779'
+        canonical['identityEvidence']['url'] = 'https://www.hareruyamtg.com/ja/purchase/detail/99923779?lang=EN'
+        binding = copy.deepcopy(directory_identity._bindings()['23779'])
+        binding['product'] = {k: canonical.get(k) for k in SOURCE_FIELDS}
+        synthetic_binding = patch.dict(directory_identity._bindings(), {'99923779': binding})
+        synthetic_binding.start(); self.addCleanup(synthetic_binding.stop)
+        for field in ('saleUrl', 'buyUrl'):
+            if canonical.get(field): canonical[field] = canonical[field].replace('/23779', '/99923779')
         for r, price in ((row, 8000), (canonical, 8000 if same_price else 9000)):
             r.update(buy={'EN': price}, buyCapturedAt=AT, buyStatus='available', sale={'EN': {'NM': 10}},
                      saleStock={'EN': {'NM': 2}}, retailVerified=True, saleCapturedAt=AT)
@@ -262,7 +283,7 @@ class DirectoryConflictTests(unittest.TestCase):
         data, official, _ = self.fixture(invalid_source=True)
         saved = {r['productId']: r for r in data['hareruya_opportunity_catalog.json.gz']['items']}
         self.assertNotEqual(saved['23779']['matchStatus'], 'verified')
-        self.assertEqual(saved['22906']['matchStatus'], 'verified')
+        self.assertEqual(saved['99923779']['matchStatus'], 'verified')
         self.assertFalse(any(r.get('quoteConflict') for r in saved.values()))
         data, official, _ = self.fixture()
         bound = next(r for r in data['hareruya_opportunity_catalog.json.gz']['items'] if r['productId'] == '23779')

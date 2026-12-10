@@ -21,6 +21,10 @@ CK_FIELDS = ('sku', 'scryfallId', 'scryfallSet', 'collectorNumber', 'name', 'ckN
              'variation', 'edition', 'foil')
 SOURCE_FIELDS = ('productId', 'name', 'language', 'variation', 'set', 'collectorNumber', 'foil')
 LEGACY_PRERELEASE = 'legacyUnnumberedPrerelease'
+CK_SET_SUFFIX = 'explicitCKPromoSetSuffix'
+CK_SET_SUFFIX_SETS = frozenset({'pfdn'})
+NUMBER_GROUP_FIELDS = (*OFFICIAL_FIELDS, 'digital', 'oracle_id', 'illustration_id',
+                       'frame', 'frame_effects', 'border_color', 'full_art', 'textless', 'set_name')
 
 
 def legacy_prerelease_descriptor(row):
@@ -165,6 +169,45 @@ def resolve_hareruya_promo(row, resolutions, at):
     return (exact['set'], number(exact['collector_number']), desc['finish']), ''
 
 
+def ck_promo_has_set_suffix(card, exact):
+    """A complete CK label bound to this independently identified promo set.
+
+Only the audited Foundations product is admitted here. Unknown trailing words,
+another set's suffix and an absent CK product name are never stripped.
+"""
+    if not exact or exact.get('set') not in CK_SET_SUFFIX_SETS or type(card.get('foil')) is not bool:
+        return False
+    kind = official_promo_type(exact, 'foil' if card['foil'] else 'nonfoil')
+    if not kind:
+        return False
+    label = PROMOS[kind]['ckVariation'] + ' - ' + exact['set'][1:].upper()
+    return (str(card.get('variation') or '').casefold() == label.casefold()
+            and card.get('edition') == ('Promotional' if kind == 'prerelease' else 'Promo Pack')
+            and bool(card.get('ckName')))
+
+
+def unique_promo_number_group(exact, finish):
+    """The complete current set/number group, including different-name rivals."""
+    from build_hareruya_opportunities import number
+    group = (exact or {}).get('hareruyaPromoNumberCandidates') or {}
+    if group.get('complete') is not True or not isinstance(group.get('cards'), list):
+        return False
+    matches = {}
+    for card in group['cards']:
+        if (card.get('lang') != 'en' or card.get('set') != exact.get('set')
+                or number(card.get('collector_number')) != number(exact.get('collector_number'))
+                or card.get('digital') is True or card.get('oversized') is True
+                or (card.get('finishes') and finish not in card['finishes'])):
+            continue
+        sid = card.get('id')
+        projection = {k: card.get(k) for k in NUMBER_GROUP_FIELDS}
+        if not sid or (sid in matches and matches[sid] != projection):
+            return False
+        matches[sid] = projection
+    return (exact.get('digital') is False and exact.get('oversized') is False
+            and matches == {exact.get('id'): {k: exact.get(k) for k in NUMBER_GROUP_FIELDS}})
+
+
 def ck_promo_evidence(card, exact):
     from build_hareruya_opportunities import number, name_key, card_name_keys, NON_ENGLISH
     if type(card.get('foil')) is not bool:
@@ -175,7 +218,8 @@ def ck_promo_evidence(card, exact):
             or card['scryfallId'] != exact.get('id')
             or str(card.get('scryfallSet') or '').lower() != exact['set']
             or number(card.get('collectorNumber')) != number(exact['collector_number'])
-            or str(card.get('variation') or '').casefold() != PROMOS[kind]['ckVariation'].casefold()
+            or (str(card.get('variation') or '').casefold() != PROMOS[kind]['ckVariation'].casefold()
+                and not ck_promo_has_set_suffix(card, exact))
             or NON_ENGLISH.search(str(card.get('edition') or '') + ' ' + str(card.get('variation') or ''))
             or name_key(card.get('name')) not in card_name_keys(exact)
             or (kind == 'prerelease' and legacy_prerelease_print(exact) and not card.get('ckName'))
@@ -190,6 +234,9 @@ def promo_pair_evidence(row, card, exact, candidates=None):
     ck = ck_promo_evidence(card, exact)
     if (not desc or not ck or desc['promoType'] != ck['promoType'] or desc['finish'] != ck['finish']
             or not hareruya_promo_matches(row, exact)):
+        return None
+    suffixed = ck_promo_has_set_suffix(card, exact)
+    if suffixed and not unique_promo_number_group(exact, desc['finish']):
         return None
     if not desc['collectorNumber']:
         saved_group = exact.get('hareruyaPromoCandidates') or {}
@@ -207,6 +254,9 @@ def promo_pair_evidence(row, card, exact, candidates=None):
             'official': {k: exact.get(k) for k in OFFICIAL_FIELDS}}
     if desc.get('sourceStyle') == LEGACY_PRERELEASE:
         result['sourceStyle'] = LEGACY_PRERELEASE
+        result['official']['digital'] = exact.get('digital')
+    if suffixed:
+        result['sourceStyle'] = CK_SET_SUFFIX
         result['official']['digital'] = exact.get('digital')
     return result
 

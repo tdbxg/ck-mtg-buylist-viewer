@@ -1,0 +1,1656 @@
+{
+  "rawGeneratedAt": "2026-12-10T11:37:52+00:00",
+  "ckGeneratedAt": "2026-12-10T04:20:47+00:00",
+  "at": "2026-12-10T11:55:06+00:00",
+  "groups": [
+    {
+      "plainProductId": "151096",
+      "foilProductId": "151100",
+      "source": [
+        {
+          "productId": "151096",
+          "language": "EN",
+          "name": "Chaos Theory // Chaos Warp",
+          "nameJa": "混沌のねじれ",
+          "set": "SLD",
+          "collectorNumber": "741",
+          "variation": "【EN】(741)■ボーダーレス■《Chaos Theory》//《混沌のねじれ/Chaos Warp》[SLD] 赤",
+          "foil": false,
+          "image": "https://files.hareruyamtg.com/img/goods/L/Secret_Lair/single/0741.webp",
+          "identityEvidence": {
+            "title": "【EN】(741)■ボーダーレス■《Chaos Theory》//《混沌のねじれ/Chaos Warp》[SLD] 赤",
+            "language": "EN",
+            "kind": "officialListing",
+            "url": "https://www.hareruyamtg.com/ja/purchase/detail/151096?lang=EN",
+            "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=223&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=11",
+            "capturedAt": "2026-12-10T07:56:27+00:00"
+          },
+          "buy": {
+            "EN": 2800
+          },
+          "sale": {
+            "EN": {
+              "NM": 4500,
+              "SP": 3600,
+              "MP": 3150,
+              "HP": 2700
+            }
+          },
+          "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/151096?lang=EN",
+          "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/151096?lang=EN",
+          "capturedAt": "2026-12-10T07:56:27+00:00",
+          "buyCapturedAt": "2026-12-10T07:56:27+00:00",
+          "lastAttemptAt": "2026-12-10T07:56:27+00:00",
+          "buyStatus": "available",
+          "captureError": "",
+          "source": "englishCatalog",
+          "stale": false,
+          "buyConditions": {
+            "EN": {
+              "NM": 2800
+            }
+          },
+          "saleStock": {
+            "EN": {
+              "NM": 0,
+              "SP": 0,
+              "MP": 0,
+              "HP": 0
+            }
+          },
+          "saleCapturedAt": "2026-11-27T05:27:20+00:00",
+          "retailVerified": true,
+          "saleCaptureError": "",
+          "lastIdentityAttemptAt": "2026-11-27T05:27:20+00:00"
+        },
+        {
+          "productId": "151100",
+          "language": "EN",
+          "name": "Chaos Theory // Chaos Warp",
+          "nameJa": "混沌のねじれ",
+          "set": "SLD",
+          "collectorNumber": "741",
+          "variation": "【EN】【Foil】(741)■ボーダーレス■《Chaos Theory》//《混沌のねじれ/Chaos Warp》[SLD] 赤",
+          "foil": true,
+          "image": "https://files.hareruyamtg.com/img/goods/L/Secret_Lair/single/0741.webp",
+          "identityEvidence": {
+            "title": "【EN】【Foil】(741)■ボーダーレス■《Chaos Theory》//《混沌のねじれ/Chaos Warp》[SLD] 赤",
+            "language": "EN",
+            "kind": "officialListing",
+            "url": "https://www.hareruyamtg.com/ja/purchase/detail/151100?lang=EN",
+            "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=223&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=8",
+            "capturedAt": "2026-12-10T07:56:27+00:00"
+          },
+          "buy": {
+            "EN": 3500
+          },
+          "sale": {
+            "EN": {
+              "NM": 5500,
+              "SP": 4400,
+              "MP": 3850,
+              "HP": 3300
+            }
+          },
+          "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/151100?lang=EN",
+          "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/151100?lang=EN",
+          "capturedAt": "2026-12-10T07:56:27+00:00",
+          "buyCapturedAt": "2026-12-10T07:56:27+00:00",
+          "lastAttemptAt": "2026-12-10T07:56:27+00:00",
+          "buyStatus": "available",
+          "captureError": "",
+          "source": "englishCatalog",
+          "stale": false,
+          "buyConditions": {
+            "EN": {
+              "NM": 3500
+            }
+          },
+          "saleStock": {
+            "EN": {
+              "NM": 0,
+              "SP": 0,
+              "MP": 0,
+              "HP": 0
+            }
+          },
+          "saleCapturedAt": "2026-11-23T02:03:45+00:00",
+          "retailVerified": true,
+          "saleCaptureError": "",
+          "lastIdentityAttemptAt": "2026-11-23T02:03:45+00:00"
+        }
+      ],
+      "ck": [
+        {
+          "id": 293829,
+          "sku": "FSLD-0741",
+          "scryfallId": "8c3e700f-71ec-4cb7-a795-7b7265fda71b",
+          "name": "Chaos Warp",
+          "ckName": "Chaos Warp",
+          "flavorName": "Chaos Theory",
+          "flavorCn": "混沌理论",
+          "cn": "混沌歪曲",
+          "match": "mtgch_name",
+          "edition": "Secret Lair",
+          "variation": "0741 - Chaos Theory - Foil",
+          "activeBuying": true,
+          "foil": true,
+          "ckUrl": "https://www.cardkingdom.com/mtg/secret-lair/chaos-warp-0741-chaos-theory-foil",
+          "scryfallUrl": "https://scryfall.com/card/sld/741%E2%98%85/chaos-warp?utm_source=api",
+          "scryfallSet": "sld",
+          "scryfallSetName": "Secret Lair Drop",
+          "collectorNumber": "741★",
+          "rarity": "rare",
+          "releasedAt": "2023-12-06",
+          "finishes": [
+            "foil"
+          ],
+          "promoTypes": [
+            "sldbonus",
+            "universesbeyond",
+            "rainbowfoil"
+          ],
+          "reserved": false,
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "not_legal",
+            "modern": "not_legal",
+            "legacy": "legal",
+            "pauper": "not_legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "not_legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "formatBucket": "legacy",
+          "image": "https://cards.scryfall.io/normal/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1764149216",
+          "cashUsd": 19.0,
+          "cashCny": 127.03,
+          "creditUsd": 24.7,
+          "creditCny": 165.13,
+          "qtyBuying": 5,
+          "retailUsd": 32.99,
+          "retailCny": 220.56,
+          "qtyRetail": 5,
+          "marketUsd": 31.59,
+          "marketEur": 20.36,
+          "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F546517%3Fpage%3D1",
+          "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=755996&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+          "conditions": {
+            "nm_price": "32.99",
+            "nm_qty": 5,
+            "ex_price": "28.04",
+            "ex_qty": 0,
+            "vg_price": "24.74",
+            "vg_qty": 0,
+            "g_price": "21.44",
+            "g_qty": 0
+          },
+          "search": "chaoswarpchaoswarpchaostheory混沌理论混沌歪曲secretlairsecretlairdropsld741fsld07410741chaostheoryfoil",
+          "cnSource": "mtgch_name"
+        },
+        {
+          "id": 293828,
+          "sku": "SLD-0741",
+          "scryfallId": "1917b8f0-f35c-44ec-8a59-e09b179a4328",
+          "name": "Chaos Warp",
+          "ckName": "Chaos Warp",
+          "flavorName": "Chaos Theory",
+          "flavorCn": "混沌理论",
+          "cn": "混沌理论",
+          "match": "mtgch_scryfall_id",
+          "edition": "Secret Lair",
+          "variation": "0741 - Chaos Theory - Non-Foil",
+          "activeBuying": true,
+          "foil": false,
+          "ckUrl": "https://www.cardkingdom.com/mtg/secret-lair/chaos-warp-0741-chaos-theory-non-foil",
+          "scryfallUrl": "https://scryfall.com/card/sld/741/chaos-warp?utm_source=api",
+          "scryfallSet": "sld",
+          "scryfallSetName": "Secret Lair Drop",
+          "collectorNumber": "741",
+          "rarity": "rare",
+          "releasedAt": "2023-12-06",
+          "finishes": [
+            "nonfoil"
+          ],
+          "promoTypes": [
+            "sldbonus",
+            "universesbeyond"
+          ],
+          "reserved": false,
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "not_legal",
+            "modern": "not_legal",
+            "legacy": "legal",
+            "pauper": "not_legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "not_legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "formatBucket": "legacy",
+          "image": "https://cards.scryfall.io/normal/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1772897573",
+          "cashUsd": 12.0,
+          "cashCny": 80.23,
+          "creditUsd": 15.6,
+          "creditCny": 104.29,
+          "qtyBuying": 5,
+          "retailUsd": 23.99,
+          "retailCny": 160.39,
+          "qtyRetail": 9,
+          "marketUsd": 26.61,
+          "marketEur": 14.46,
+          "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F530885%3Fpage%3D1",
+          "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=755996&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+          "conditions": {
+            "nm_price": "23.99",
+            "nm_qty": 8,
+            "ex_price": "20.39",
+            "ex_qty": 0,
+            "vg_price": "16.79",
+            "vg_qty": 1,
+            "g_price": "12.00",
+            "g_qty": 0
+          },
+          "search": "chaoswarpchaoswarpchaostheory混沌理论混沌理论secretlairsecretlairdropsld741sld07410741chaostheorynonfoil",
+          "cnSource": "mtgch_scryfall_id"
+        }
+      ],
+      "officialGroup": [
+        {
+          "object": "card",
+          "id": "1917b8f0-f35c-44ec-8a59-e09b179a4328",
+          "oracle_id": "07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8",
+          "multiverse_ids": [],
+          "tcgplayer_id": 530885,
+          "cardmarket_id": 755996,
+          "name": "Chaos Warp",
+          "flavor_name": "Chaos Theory",
+          "lang": "en",
+          "released_at": "2023-12-06",
+          "uri": "https://api.scryfall.com/cards/1917b8f0-f35c-44ec-8a59-e09b179a4328",
+          "scryfall_uri": "https://scryfall.com/card/sld/741/chaos-warp?utm_source=api",
+          "layout": "normal",
+          "highres_image": true,
+          "image_status": "highres_scan",
+          "image_updated_at": "2026-07-13T03:30:47Z",
+          "image_uris": {
+            "small": "https://cards.scryfall.io/small/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1783913447",
+            "normal": "https://cards.scryfall.io/normal/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1783913447",
+            "large": "https://cards.scryfall.io/large/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1783913447",
+            "png": "https://cards.scryfall.io/png/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.png?1783913447",
+            "art_crop": "https://cards.scryfall.io/art_crop/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1783913447",
+            "border_crop": "https://cards.scryfall.io/border_crop/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1783913447",
+            "thumb": "https://cards.scryfall.io/thumb/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.webp?1783913447",
+            "grid": "https://cards.scryfall.io/grid/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.webp?1783913447",
+            "display": "https://cards.scryfall.io/display/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.webp?1783913447",
+            "art": "https://cards.scryfall.io/art/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.webp?1783913447",
+            "crop": "https://cards.scryfall.io/crop/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.webp?1783913447",
+            "jpeg": "https://cards.scryfall.io/normal/front/1/9/1917b8f0-f35c-44ec-8a59-e09b179a4328.jpg?1783913447"
+          },
+          "mana_cost": "{2}{R}",
+          "cmc": 3.0,
+          "type_line": "Instant",
+          "oracle_text": "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield.",
+          "colors": [
+            "R"
+          ],
+          "color_identity": [
+            "R"
+          ],
+          "keywords": [],
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "not_legal",
+            "modern": "not_legal",
+            "legacy": "legal",
+            "pauper": "not_legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "not_legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "games": [
+            "paper"
+          ],
+          "reserved": false,
+          "game_changer": false,
+          "foil": false,
+          "nonfoil": true,
+          "finishes": [
+            "nonfoil"
+          ],
+          "oversized": false,
+          "promo": false,
+          "reprint": true,
+          "variation": false,
+          "set_id": "4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set": "sld",
+          "set_name": "Secret Lair Drop",
+          "set_type": "box",
+          "set_uri": "https://api.scryfall.com/sets/4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set_search_uri": "https://api.scryfall.com/cards/search?order=set&q=e%3Asld&unique=prints",
+          "scryfall_set_uri": "https://scryfall.com/sets/sld?utm_source=api",
+          "rulings_uri": "https://api.scryfall.com/cards/1917b8f0-f35c-44ec-8a59-e09b179a4328/rulings",
+          "prints_search_uri": "https://api.scryfall.com/cards/search?order=released&q=oracleid%3A07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8&unique=prints",
+          "collector_number": "741",
+          "digital": false,
+          "rarity": "rare",
+          "flavor_text": "\"It's only principle is the butterfly effect. A butterfly can flap its wings in Peking and in Central Park you get rain instead of sunshine.\"",
+          "card_back_id": "0aeebaf5-8c7d-4636-9e82-8c27447861f7",
+          "artist": "Zack Stella",
+          "artist_ids": [
+            "17bc7f55-958b-43f4-bb40-09746d05b3f9"
+          ],
+          "illustration_id": "4715a160-c706-4d82-ac8d-f6619af6e850",
+          "border_color": "borderless",
+          "frame": "2015",
+          "frame_effects": [
+            "inverted"
+          ],
+          "security_stamp": "triangle",
+          "full_art": false,
+          "textless": false,
+          "booster": false,
+          "story_spotlight": false,
+          "promo_types": [
+            "sldbonus",
+            "universesbeyond"
+          ],
+          "edhrec_rank": 28,
+          "prices": {
+            "usd": "26.61",
+            "usd_foil": null,
+            "usd_etched": null,
+            "eur": "14.46",
+            "eur_foil": null,
+            "tix": null
+          },
+          "related_uris": {
+            "tcgplayer_infinite_articles": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Farticles&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Farticles%3FproductLineName%3Dmagic%26q%3DChaos%2BWarp",
+            "tcgplayer_infinite_decks": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Fdecks&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Fdecks%3FproductLineName%3Dmagic%26q%3DChaos%2BWarp",
+            "edhrec": "https://edhrec.com/route/?cc=Chaos+Warp"
+          },
+          "purchase_uris": {
+            "tcgplayer": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F530885%3Fpage%3D1",
+            "cardmarket": "https://www.cardmarket.com/en/Magic/Products?idProduct=755996&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+            "cardhoarder": "https://www.cardhoarder.com/cards?affiliate_id=scryfall&data%5Bsearch%5D=Chaos+Warp&ref=card-profile&utm_campaign=affiliate&utm_medium=card&utm_source=scryfall"
+          }
+        },
+        {
+          "object": "card",
+          "id": "8c3e700f-71ec-4cb7-a795-7b7265fda71b",
+          "oracle_id": "07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8",
+          "multiverse_ids": [],
+          "tcgplayer_id": 546517,
+          "cardmarket_id": 755996,
+          "name": "Chaos Warp",
+          "flavor_name": "Chaos Theory",
+          "lang": "en",
+          "released_at": "2023-12-06",
+          "uri": "https://api.scryfall.com/cards/8c3e700f-71ec-4cb7-a795-7b7265fda71b",
+          "scryfall_uri": "https://scryfall.com/card/sld/741%E2%98%85/chaos-warp?utm_source=api",
+          "layout": "normal",
+          "highres_image": true,
+          "image_status": "highres_scan",
+          "image_updated_at": "2026-09-01T05:22:51Z",
+          "image_uris": {
+            "small": "https://cards.scryfall.io/small/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1788240171",
+            "normal": "https://cards.scryfall.io/normal/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1788240171",
+            "large": "https://cards.scryfall.io/large/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1788240171",
+            "png": "https://cards.scryfall.io/png/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.png?1788240171",
+            "art_crop": "https://cards.scryfall.io/art_crop/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1788240171",
+            "border_crop": "https://cards.scryfall.io/border_crop/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1788240171",
+            "thumb": "https://cards.scryfall.io/thumb/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.webp?1788240171",
+            "grid": "https://cards.scryfall.io/grid/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.webp?1788240171",
+            "display": "https://cards.scryfall.io/display/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.webp?1788240171",
+            "art": "https://cards.scryfall.io/art/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.webp?1788240171",
+            "crop": "https://cards.scryfall.io/crop/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.webp?1788240171",
+            "jpeg": "https://cards.scryfall.io/normal/front/8/c/8c3e700f-71ec-4cb7-a795-7b7265fda71b.jpg?1788240171"
+          },
+          "mana_cost": "{2}{R}",
+          "cmc": 3.0,
+          "type_line": "Instant",
+          "oracle_text": "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield.",
+          "colors": [
+            "R"
+          ],
+          "color_identity": [
+            "R"
+          ],
+          "keywords": [],
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "not_legal",
+            "modern": "not_legal",
+            "legacy": "legal",
+            "pauper": "not_legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "not_legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "games": [
+            "paper"
+          ],
+          "reserved": false,
+          "game_changer": false,
+          "foil": true,
+          "nonfoil": false,
+          "finishes": [
+            "foil"
+          ],
+          "oversized": false,
+          "promo": false,
+          "reprint": true,
+          "variation": false,
+          "set_id": "4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set": "sld",
+          "set_name": "Secret Lair Drop",
+          "set_type": "box",
+          "set_uri": "https://api.scryfall.com/sets/4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set_search_uri": "https://api.scryfall.com/cards/search?order=set&q=e%3Asld&unique=prints",
+          "scryfall_set_uri": "https://scryfall.com/sets/sld?utm_source=api",
+          "rulings_uri": "https://api.scryfall.com/cards/8c3e700f-71ec-4cb7-a795-7b7265fda71b/rulings",
+          "prints_search_uri": "https://api.scryfall.com/cards/search?order=released&q=oracleid%3A07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8&unique=prints",
+          "collector_number": "741★",
+          "digital": false,
+          "rarity": "rare",
+          "flavor_text": "\"It's only principle is the butterfly effect. A butterfly can flap its wings in Peking and in Central Park you get rain instead of sunshine.\"",
+          "card_back_id": "0aeebaf5-8c7d-4636-9e82-8c27447861f7",
+          "artist": "Zack Stella",
+          "artist_ids": [
+            "17bc7f55-958b-43f4-bb40-09746d05b3f9"
+          ],
+          "illustration_id": "4715a160-c706-4d82-ac8d-f6619af6e850",
+          "border_color": "borderless",
+          "frame": "2015",
+          "frame_effects": [
+            "inverted"
+          ],
+          "security_stamp": "triangle",
+          "full_art": false,
+          "textless": false,
+          "booster": false,
+          "story_spotlight": false,
+          "promo_types": [
+            "sldbonus",
+            "universesbeyond",
+            "rainbowfoil"
+          ],
+          "edhrec_rank": 28,
+          "prices": {
+            "usd": null,
+            "usd_foil": "31.59",
+            "usd_etched": null,
+            "eur": null,
+            "eur_foil": "20.36",
+            "tix": null
+          },
+          "related_uris": {
+            "tcgplayer_infinite_articles": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Farticles&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Farticles%3FproductLineName%3Dmagic%26q%3DChaos%2BWarp",
+            "tcgplayer_infinite_decks": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Fdecks&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Fdecks%3FproductLineName%3Dmagic%26q%3DChaos%2BWarp",
+            "edhrec": "https://edhrec.com/route/?cc=Chaos+Warp"
+          },
+          "purchase_uris": {
+            "tcgplayer": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F546517%3Fpage%3D1",
+            "cardmarket": "https://www.cardmarket.com/en/Magic/Products?idProduct=755996&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+            "cardhoarder": "https://www.cardhoarder.com/cards?affiliate_id=scryfall&data%5Bsearch%5D=Chaos+Warp&ref=card-profile&utm_campaign=affiliate&utm_medium=card&utm_source=scryfall"
+          }
+        }
+      ]
+    },
+    {
+      "plainProductId": "151106",
+      "foilProductId": "156753",
+      "source": [
+        {
+          "productId": "151106",
+          "language": "EN",
+          "name": "Brachiosaurus // Colossal Dreadmaw",
+          "nameJa": "巨大な戦慄大口",
+          "set": "SLD",
+          "collectorNumber": "740",
+          "variation": "【EN】(740)■ボーダーレス■《Brachiosaurus》//《巨大な戦慄大口/Colossal Dreadmaw》[SLD] 緑",
+          "foil": false,
+          "image": "https://files.hareruyamtg.com/card/659cf7c399f97392.jpeg",
+          "identityEvidence": {
+            "title": "【EN】(740)■ボーダーレス■《Brachiosaurus》//《巨大な戦慄大口/Colossal Dreadmaw》[SLD] 緑",
+            "language": "EN",
+            "kind": "officialListing",
+            "url": "https://www.hareruyamtg.com/ja/purchase/detail/151106?lang=EN",
+            "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=223&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=59",
+            "capturedAt": "2026-12-10T07:56:27+00:00"
+          },
+          "buy": {
+            "EN": 200
+          },
+          "sale": {},
+          "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/151106?lang=EN",
+          "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/151106?lang=EN",
+          "capturedAt": "2026-12-10T07:56:27+00:00",
+          "buyCapturedAt": "2026-12-10T07:56:27+00:00",
+          "lastAttemptAt": "2026-12-10T07:56:27+00:00",
+          "buyStatus": "available",
+          "captureError": "",
+          "source": "englishCatalog",
+          "stale": false
+        },
+        {
+          "productId": "156753",
+          "language": "EN",
+          "name": "Brachiosaurus // Colossal Dreadmaw",
+          "nameJa": "巨大な戦慄大口",
+          "set": "SLD",
+          "collectorNumber": "740",
+          "variation": "【EN】【Foil】(740)■ボーダーレス■《Brachiosaurus》//《巨大な戦慄大口/Colossal Dreadmaw》[SLD] 緑",
+          "foil": true,
+          "image": "https://files.hareruyamtg.com/card/659cf7c399f97392.jpeg",
+          "identityEvidence": {
+            "title": "【EN】【Foil】(740)■ボーダーレス■《Brachiosaurus》//《巨大な戦慄大口/Colossal Dreadmaw》[SLD] 緑",
+            "language": "EN",
+            "kind": "officialListing",
+            "url": "https://www.hareruyamtg.com/ja/purchase/detail/156753?lang=EN",
+            "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=223&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=47",
+            "capturedAt": "2026-12-10T07:56:27+00:00"
+          },
+          "buy": {
+            "EN": 500
+          },
+          "sale": {},
+          "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/156753?lang=EN",
+          "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/156753?lang=EN",
+          "capturedAt": "2026-12-10T07:56:27+00:00",
+          "buyCapturedAt": "2026-12-10T07:56:27+00:00",
+          "lastAttemptAt": "2026-12-10T07:56:27+00:00",
+          "buyStatus": "available",
+          "captureError": "",
+          "source": "englishCatalog",
+          "stale": false
+        }
+      ],
+      "ck": [
+        {
+          "id": 293827,
+          "sku": "FSLD-0740",
+          "scryfallId": "f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e",
+          "name": "Colossal Dreadmaw",
+          "ckName": "Colossal Dreadmaw",
+          "flavorName": "Brachiosaurus",
+          "flavorCn": "腕龙",
+          "cn": "庞巨血口龙",
+          "match": "mtgch_name",
+          "edition": "Secret Lair",
+          "variation": "0740 - Brachiosaurus - Foil",
+          "activeBuying": true,
+          "foil": true,
+          "ckUrl": "https://www.cardkingdom.com/mtg/secret-lair/colossal-dreadmaw-0740-brachiosaurus-foil",
+          "scryfallUrl": "https://scryfall.com/card/sld/740%E2%98%85/colossal-dreadmaw?utm_source=api",
+          "scryfallSet": "sld",
+          "scryfallSetName": "Secret Lair Drop",
+          "collectorNumber": "740★",
+          "rarity": "rare",
+          "releasedAt": "2023-12-06",
+          "finishes": [
+            "foil"
+          ],
+          "promoTypes": [
+            "poster",
+            "sldbonus",
+            "universesbeyond",
+            "rainbowfoil"
+          ],
+          "reserved": false,
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "not_legal"
+          },
+          "formatBucket": "pioneer",
+          "image": "https://cards.scryfall.io/normal/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1739113712",
+          "cashUsd": 4.8,
+          "cashCny": 32.09,
+          "creditUsd": 6.24,
+          "creditCny": 41.72,
+          "qtyBuying": 10,
+          "retailUsd": 7.99,
+          "retailCny": 53.42,
+          "qtyRetail": 3,
+          "marketUsd": 11.12,
+          "marketEur": null,
+          "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F546512%3Fpage%3D1",
+          "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products/Search?referrer=scryfall&searchString=Colossal+Dreadmaw&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+          "conditions": {
+            "nm_price": "7.99",
+            "nm_qty": 0,
+            "ex_price": "6.39",
+            "ex_qty": 3,
+            "vg_price": "5.59",
+            "vg_qty": 0,
+            "g_price": "4.00",
+            "g_qty": 0
+          },
+          "search": "colossaldreadmawcolossaldreadmawbrachiosaurus腕龙庞巨血口龙secretlairsecretlairdropsld740fsld07400740brachiosaurusfoil",
+          "cnSource": "mtgch_name"
+        },
+        {
+          "id": 293826,
+          "sku": "SLD-0740",
+          "scryfallId": "bb4fd0a3-c596-4a88-809b-6f16caf35adb",
+          "name": "Colossal Dreadmaw",
+          "ckName": "Colossal Dreadmaw",
+          "flavorName": "Brachiosaurus",
+          "flavorCn": "腕龙",
+          "cn": "腕龙",
+          "match": "mtgch_scryfall_id",
+          "edition": "Secret Lair",
+          "variation": "0740 - Brachiosaurus - Non-Foil",
+          "activeBuying": true,
+          "foil": false,
+          "ckUrl": "https://www.cardkingdom.com/mtg/secret-lair/colossal-dreadmaw-0740-brachiosaurus-non-foil",
+          "scryfallUrl": "https://scryfall.com/card/sld/740/colossal-dreadmaw?utm_source=api",
+          "scryfallSet": "sld",
+          "scryfallSetName": "Secret Lair Drop",
+          "collectorNumber": "740",
+          "rarity": "rare",
+          "releasedAt": "2023-12-06",
+          "finishes": [
+            "nonfoil"
+          ],
+          "promoTypes": [
+            "poster",
+            "sldbonus",
+            "universesbeyond"
+          ],
+          "reserved": false,
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "not_legal"
+          },
+          "formatBucket": "pioneer",
+          "image": "https://cards.scryfall.io/normal/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1733502098",
+          "cashUsd": 4.0,
+          "cashCny": 26.74,
+          "creditUsd": 5.2,
+          "creditCny": 34.76,
+          "qtyBuying": 6,
+          "retailUsd": 6.99,
+          "retailCny": 46.73,
+          "qtyRetail": 3,
+          "marketUsd": 5.59,
+          "marketEur": 3.73,
+          "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F531493%3Fpage%3D1",
+          "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=757814&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+          "conditions": {
+            "nm_price": "6.99",
+            "nm_qty": 3,
+            "ex_price": "5.59",
+            "ex_qty": 0,
+            "vg_price": "4.89",
+            "vg_qty": 0,
+            "g_price": "3.50",
+            "g_qty": 0
+          },
+          "search": "colossaldreadmawcolossaldreadmawbrachiosaurus腕龙腕龙secretlairsecretlairdropsld740sld07400740brachiosaurusnonfoil",
+          "cnSource": "mtgch_scryfall_id"
+        }
+      ],
+      "officialGroup": [
+        {
+          "object": "card",
+          "id": "bb4fd0a3-c596-4a88-809b-6f16caf35adb",
+          "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+          "multiverse_ids": [],
+          "tcgplayer_id": 531493,
+          "cardmarket_id": 757814,
+          "name": "Colossal Dreadmaw",
+          "flavor_name": "Brachiosaurus",
+          "lang": "en",
+          "released_at": "2023-12-06",
+          "uri": "https://api.scryfall.com/cards/bb4fd0a3-c596-4a88-809b-6f16caf35adb",
+          "scryfall_uri": "https://scryfall.com/card/sld/740/colossal-dreadmaw?utm_source=api",
+          "layout": "normal",
+          "highres_image": true,
+          "image_status": "highres_scan",
+          "image_updated_at": "2026-07-13T03:30:45Z",
+          "image_uris": {
+            "small": "https://cards.scryfall.io/small/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1783913445",
+            "normal": "https://cards.scryfall.io/normal/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1783913445",
+            "large": "https://cards.scryfall.io/large/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1783913445",
+            "png": "https://cards.scryfall.io/png/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.png?1783913445",
+            "art_crop": "https://cards.scryfall.io/art_crop/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1783913445",
+            "border_crop": "https://cards.scryfall.io/border_crop/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1783913445",
+            "thumb": "https://cards.scryfall.io/thumb/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.webp?1783913445",
+            "grid": "https://cards.scryfall.io/grid/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.webp?1783913445",
+            "display": "https://cards.scryfall.io/display/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.webp?1783913445",
+            "art": "https://cards.scryfall.io/art/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.webp?1783913445",
+            "crop": "https://cards.scryfall.io/crop/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.webp?1783913445",
+            "jpeg": "https://cards.scryfall.io/normal/front/b/b/bb4fd0a3-c596-4a88-809b-6f16caf35adb.jpg?1783913445"
+          },
+          "mana_cost": "{4}{G}{G}",
+          "cmc": 6.0,
+          "type_line": "Creature — Dinosaur",
+          "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+          "power": "6",
+          "toughness": "6",
+          "colors": [
+            "G"
+          ],
+          "color_identity": [
+            "G"
+          ],
+          "keywords": [
+            "Trample"
+          ],
+          "all_parts": [
+            {
+              "object": "related_card",
+              "id": "f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e",
+              "component": "combo_piece",
+              "name": "Colossal Dreadmaw",
+              "type_line": "Creature — Dinosaur",
+              "uri": "https://api.scryfall.com/cards/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e"
+            },
+            {
+              "object": "related_card",
+              "id": "3d668722-fbbf-43d8-94da-60cffc1dd9cd",
+              "component": "combo_piece",
+              "name": "Colossal Chorus",
+              "type_line": "Sorcery — Chorus",
+              "uri": "https://api.scryfall.com/cards/3d668722-fbbf-43d8-94da-60cffc1dd9cd"
+            }
+          ],
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "not_legal"
+          },
+          "games": [
+            "paper"
+          ],
+          "reserved": false,
+          "game_changer": false,
+          "foil": false,
+          "nonfoil": true,
+          "finishes": [
+            "nonfoil"
+          ],
+          "oversized": false,
+          "promo": false,
+          "reprint": true,
+          "variation": false,
+          "set_id": "4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set": "sld",
+          "set_name": "Secret Lair Drop",
+          "set_type": "box",
+          "set_uri": "https://api.scryfall.com/sets/4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set_search_uri": "https://api.scryfall.com/cards/search?order=set&q=e%3Asld&unique=prints",
+          "scryfall_set_uri": "https://scryfall.com/sets/sld?utm_source=api",
+          "rulings_uri": "https://api.scryfall.com/cards/bb4fd0a3-c596-4a88-809b-6f16caf35adb/rulings",
+          "prints_search_uri": "https://api.scryfall.com/cards/search?order=released&q=oracleid%3A08c7db90-c0cf-4482-b7ee-bb033e5996d2&unique=prints",
+          "collector_number": "740",
+          "digital": false,
+          "rarity": "rare",
+          "card_back_id": "0aeebaf5-8c7d-4636-9e82-8c27447861f7",
+          "artist": "Dan Mumford & Thomas Roach",
+          "artist_ids": [
+            "266fe58e-bcd6-4294-8e42-0a234ed9fb8d",
+            "8f8896bb-1e66-4ebf-9ff3-2f8418e3f4ab"
+          ],
+          "illustration_id": "1016a4fe-1946-48df-9122-2ec61982afd2",
+          "border_color": "borderless",
+          "frame": "2015",
+          "security_stamp": "triangle",
+          "full_art": true,
+          "textless": false,
+          "booster": false,
+          "story_spotlight": false,
+          "promo_types": [
+            "poster",
+            "sldbonus",
+            "universesbeyond"
+          ],
+          "edhrec_rank": 10638,
+          "penny_rank": 11644,
+          "prices": {
+            "usd": "5.59",
+            "usd_foil": null,
+            "usd_etched": null,
+            "eur": "3.73",
+            "eur_foil": null,
+            "tix": null
+          },
+          "related_uris": {
+            "tcgplayer_infinite_articles": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Farticles&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Farticles%3FproductLineName%3Dmagic%26q%3DColossal%2BDreadmaw",
+            "tcgplayer_infinite_decks": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Fdecks&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Fdecks%3FproductLineName%3Dmagic%26q%3DColossal%2BDreadmaw",
+            "edhrec": "https://edhrec.com/route/?cc=Colossal+Dreadmaw"
+          },
+          "purchase_uris": {
+            "tcgplayer": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F531493%3Fpage%3D1",
+            "cardmarket": "https://www.cardmarket.com/en/Magic/Products?idProduct=757814&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+            "cardhoarder": "https://www.cardhoarder.com/cards?affiliate_id=scryfall&data%5Bsearch%5D=Colossal+Dreadmaw&ref=card-profile&utm_campaign=affiliate&utm_medium=card&utm_source=scryfall"
+          }
+        },
+        {
+          "object": "card",
+          "id": "f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e",
+          "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+          "multiverse_ids": [],
+          "tcgplayer_id": 546512,
+          "name": "Colossal Dreadmaw",
+          "flavor_name": "Brachiosaurus",
+          "lang": "en",
+          "released_at": "2023-12-06",
+          "uri": "https://api.scryfall.com/cards/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e",
+          "scryfall_uri": "https://scryfall.com/card/sld/740%E2%98%85/colossal-dreadmaw?utm_source=api",
+          "layout": "normal",
+          "highres_image": true,
+          "image_status": "highres_scan",
+          "image_updated_at": "2026-07-13T03:30:51Z",
+          "image_uris": {
+            "small": "https://cards.scryfall.io/small/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1783913451",
+            "normal": "https://cards.scryfall.io/normal/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1783913451",
+            "large": "https://cards.scryfall.io/large/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1783913451",
+            "png": "https://cards.scryfall.io/png/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.png?1783913451",
+            "art_crop": "https://cards.scryfall.io/art_crop/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1783913451",
+            "border_crop": "https://cards.scryfall.io/border_crop/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1783913451",
+            "thumb": "https://cards.scryfall.io/thumb/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.webp?1783913451",
+            "grid": "https://cards.scryfall.io/grid/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.webp?1783913451",
+            "display": "https://cards.scryfall.io/display/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.webp?1783913451",
+            "art": "https://cards.scryfall.io/art/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.webp?1783913451",
+            "crop": "https://cards.scryfall.io/crop/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.webp?1783913451",
+            "jpeg": "https://cards.scryfall.io/normal/front/f/5/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e.jpg?1783913451"
+          },
+          "mana_cost": "{4}{G}{G}",
+          "cmc": 6.0,
+          "type_line": "Creature — Dinosaur",
+          "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+          "power": "6",
+          "toughness": "6",
+          "colors": [
+            "G"
+          ],
+          "color_identity": [
+            "G"
+          ],
+          "keywords": [
+            "Trample"
+          ],
+          "all_parts": [
+            {
+              "object": "related_card",
+              "id": "f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e",
+              "component": "combo_piece",
+              "name": "Colossal Dreadmaw",
+              "type_line": "Creature — Dinosaur",
+              "uri": "https://api.scryfall.com/cards/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e"
+            },
+            {
+              "object": "related_card",
+              "id": "3d668722-fbbf-43d8-94da-60cffc1dd9cd",
+              "component": "combo_piece",
+              "name": "Colossal Chorus",
+              "type_line": "Sorcery — Chorus",
+              "uri": "https://api.scryfall.com/cards/3d668722-fbbf-43d8-94da-60cffc1dd9cd"
+            }
+          ],
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "not_legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "not_legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "not_legal"
+          },
+          "games": [
+            "paper"
+          ],
+          "reserved": false,
+          "game_changer": false,
+          "foil": true,
+          "nonfoil": false,
+          "finishes": [
+            "foil"
+          ],
+          "oversized": false,
+          "promo": false,
+          "reprint": true,
+          "variation": false,
+          "set_id": "4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set": "sld",
+          "set_name": "Secret Lair Drop",
+          "set_type": "box",
+          "set_uri": "https://api.scryfall.com/sets/4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set_search_uri": "https://api.scryfall.com/cards/search?order=set&q=e%3Asld&unique=prints",
+          "scryfall_set_uri": "https://scryfall.com/sets/sld?utm_source=api",
+          "rulings_uri": "https://api.scryfall.com/cards/f55a0e3e-6e0f-412f-8bc7-1a1211c30e1e/rulings",
+          "prints_search_uri": "https://api.scryfall.com/cards/search?order=released&q=oracleid%3A08c7db90-c0cf-4482-b7ee-bb033e5996d2&unique=prints",
+          "collector_number": "740★",
+          "digital": false,
+          "rarity": "rare",
+          "card_back_id": "0aeebaf5-8c7d-4636-9e82-8c27447861f7",
+          "artist": "Dan Mumford & Thomas Roach",
+          "artist_ids": [
+            "266fe58e-bcd6-4294-8e42-0a234ed9fb8d",
+            "8f8896bb-1e66-4ebf-9ff3-2f8418e3f4ab"
+          ],
+          "illustration_id": "1016a4fe-1946-48df-9122-2ec61982afd2",
+          "border_color": "borderless",
+          "frame": "2015",
+          "security_stamp": "triangle",
+          "full_art": true,
+          "textless": false,
+          "booster": false,
+          "story_spotlight": false,
+          "promo_types": [
+            "poster",
+            "sldbonus",
+            "universesbeyond",
+            "rainbowfoil"
+          ],
+          "edhrec_rank": 10638,
+          "penny_rank": 11644,
+          "prices": {
+            "usd": null,
+            "usd_foil": "11.12",
+            "usd_etched": null,
+            "eur": null,
+            "eur_foil": null,
+            "tix": null
+          },
+          "related_uris": {
+            "tcgplayer_infinite_articles": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Farticles&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Farticles%3FproductLineName%3Dmagic%26q%3DColossal%2BDreadmaw",
+            "tcgplayer_infinite_decks": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Fdecks&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Fdecks%3FproductLineName%3Dmagic%26q%3DColossal%2BDreadmaw",
+            "edhrec": "https://edhrec.com/route/?cc=Colossal+Dreadmaw"
+          },
+          "purchase_uris": {
+            "tcgplayer": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F546512%3Fpage%3D1",
+            "cardmarket": "https://www.cardmarket.com/en/Magic/Products/Search?referrer=scryfall&searchString=Colossal+Dreadmaw&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+            "cardhoarder": "https://www.cardhoarder.com/cards?affiliate_id=scryfall&data%5Bsearch%5D=Colossal+Dreadmaw&ref=card-profile&utm_campaign=affiliate&utm_medium=card&utm_source=scryfall"
+          }
+        }
+      ]
+    },
+    {
+      "plainProductId": "159290",
+      "foilProductId": "159291",
+      "source": [
+        {
+          "productId": "159290",
+          "language": "EN",
+          "name": "Arcane Signet",
+          "nameJa": "秘儀の印鑑",
+          "set": "SLD",
+          "collectorNumber": "0820",
+          "variation": "【EN】(0820)《秘儀の印鑑/Arcane Signet》[SLD] 茶",
+          "foil": false,
+          "image": "https://files.hareruyamtg.com/product/66824908a03ba639.jpeg",
+          "identityEvidence": {
+            "title": "【EN】(0820)《秘儀の印鑑/Arcane Signet》[SLD] 茶",
+            "language": "EN",
+            "kind": "officialListing",
+            "url": "https://www.hareruyamtg.com/ja/purchase/detail/159290?lang=EN",
+            "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=223&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=11",
+            "capturedAt": "2026-12-10T07:56:27+00:00"
+          },
+          "buy": {
+            "EN": 3000
+          },
+          "sale": {
+            "EN": {
+              "NM": 5500,
+              "SP": 4400,
+              "MP": 3850,
+              "HP": 3300
+            }
+          },
+          "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/159290?lang=EN",
+          "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/159290?lang=EN",
+          "capturedAt": "2026-12-10T07:56:27+00:00",
+          "buyCapturedAt": "2026-12-10T07:56:27+00:00",
+          "lastAttemptAt": "2026-12-10T07:56:27+00:00",
+          "buyStatus": "available",
+          "captureError": "",
+          "source": "englishCatalog",
+          "stale": false,
+          "buyConditions": {
+            "EN": {
+              "NM": 3000
+            }
+          },
+          "saleStock": {
+            "EN": {
+              "NM": 0,
+              "SP": 0,
+              "MP": 0,
+              "HP": 0
+            }
+          },
+          "saleCapturedAt": "2026-11-25T12:50:24+00:00",
+          "retailVerified": true,
+          "saleCaptureError": "",
+          "lastIdentityAttemptAt": "2026-11-25T12:50:24+00:00"
+        },
+        {
+          "productId": "159291",
+          "language": "EN",
+          "name": "Arcane Signet",
+          "nameJa": "秘儀の印鑑",
+          "set": "SLD",
+          "collectorNumber": "0820",
+          "variation": "【EN】【Foil】(0820)《秘儀の印鑑/Arcane Signet》[SLD] 茶",
+          "foil": true,
+          "image": "https://files.hareruyamtg.com/img/goods/L/Secret_Lair/single/0820.jpg",
+          "identityEvidence": {
+            "title": "【EN】【Foil】(0820)《秘儀の印鑑/Arcane Signet》[SLD] 茶",
+            "language": "EN",
+            "kind": "officialListing",
+            "url": "https://www.hareruyamtg.com/ja/purchase/detail/159291?lang=EN",
+            "listingUrl": "https://www.hareruyamtg.com/ja/purchase/search?cardset=223&language%5B%5D=2&purchaseFlg=1&sort=price&order=DESC&page=6",
+            "capturedAt": "2026-12-10T07:56:27+00:00"
+          },
+          "buy": {
+            "EN": 4500
+          },
+          "sale": {
+            "EN": {
+              "NM": 8000,
+              "SP": 6400,
+              "MP": 5600,
+              "HP": 4800
+            }
+          },
+          "buyUrl": "https://www.hareruyamtg.com/ja/purchase/detail/159291?lang=EN",
+          "saleUrl": "https://www.hareruyamtg.com/ja/products/detail/159291?lang=EN",
+          "capturedAt": "2026-12-10T07:56:27+00:00",
+          "buyCapturedAt": "2026-12-10T07:56:27+00:00",
+          "lastAttemptAt": "2026-12-10T07:56:27+00:00",
+          "buyStatus": "available",
+          "captureError": "",
+          "source": "englishCatalog",
+          "stale": false,
+          "buyConditions": {
+            "EN": {
+              "NM": 4500
+            }
+          },
+          "saleStock": {
+            "EN": {
+              "NM": 1,
+              "SP": 0,
+              "MP": 0,
+              "HP": 0
+            }
+          },
+          "saleCapturedAt": "2026-11-21T13:07:24+00:00",
+          "retailVerified": true,
+          "saleCaptureError": "",
+          "lastIdentityAttemptAt": "2026-11-21T13:07:24+00:00"
+        }
+      ],
+      "ck": [
+        {
+          "id": 298828,
+          "sku": "FSLD-0820",
+          "scryfallId": "3722c7e8-bba3-4db0-a157-577cf37f53b4",
+          "name": "Arcane Signet",
+          "ckName": "Arcane Signet",
+          "flavorName": "",
+          "flavorCn": "",
+          "cn": "秘法印记",
+          "match": "mtgch_name",
+          "edition": "Secret Lair",
+          "variation": "0820 - Foil",
+          "activeBuying": true,
+          "foil": true,
+          "ckUrl": "https://www.cardkingdom.com/mtg/secret-lair/arcane-signet-0820-foil",
+          "scryfallUrl": "https://scryfall.com/card/sld/820%E2%98%85/arcane-signet?utm_source=api",
+          "scryfallSet": "sld",
+          "scryfallSetName": "Secret Lair Drop",
+          "collectorNumber": "820★",
+          "rarity": "rare",
+          "releasedAt": "2024-04-08",
+          "finishes": [
+            "foil"
+          ],
+          "promoTypes": [
+            "sldbonus",
+            "rainbowfoil"
+          ],
+          "reserved": false,
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "formatBucket": "pioneer",
+          "image": "https://cards.scryfall.io/normal/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1774780171",
+          "cashUsd": 36.0,
+          "cashCny": 240.68,
+          "creditUsd": 46.8,
+          "creditCny": 312.88,
+          "qtyBuying": 10,
+          "retailUsd": 54.99,
+          "retailCny": 367.64,
+          "qtyRetail": 0,
+          "marketUsd": 42.53,
+          "marketEur": 40.0,
+          "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F547742%3Fpage%3D1",
+          "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=781715&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+          "conditions": {
+            "nm_price": "54.99",
+            "nm_qty": 0,
+            "ex_price": "46.74",
+            "ex_qty": 0,
+            "vg_price": "41.24",
+            "vg_qty": 0,
+            "g_price": "35.74",
+            "g_qty": 0
+          },
+          "search": "arcanesignetarcanesignet秘法印记secretlairsecretlairdropsld820fsld08200820foil",
+          "cnSource": "mtgch_name"
+        },
+        {
+          "id": 298827,
+          "sku": "SLD-0820",
+          "scryfallId": "6002d99a-c7b4-4845-aca9-b55dabb62d9f",
+          "name": "Arcane Signet",
+          "ckName": "Arcane Signet",
+          "flavorName": "",
+          "flavorCn": "",
+          "cn": "秘法印记",
+          "match": "mtgch_name",
+          "edition": "Secret Lair",
+          "variation": "0820 - Non-Foil",
+          "activeBuying": true,
+          "foil": false,
+          "ckUrl": "https://www.cardkingdom.com/mtg/secret-lair/arcane-signet-0820-non-foil",
+          "scryfallUrl": "https://scryfall.com/card/sld/820/arcane-signet?utm_source=api",
+          "scryfallSet": "sld",
+          "scryfallSetName": "Secret Lair Drop",
+          "collectorNumber": "820",
+          "rarity": "rare",
+          "releasedAt": "2024-04-08",
+          "finishes": [
+            "nonfoil"
+          ],
+          "promoTypes": [
+            "sldbonus"
+          ],
+          "reserved": false,
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "formatBucket": "pioneer",
+          "image": "https://cards.scryfall.io/normal/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1739113599",
+          "cashUsd": 24.0,
+          "cashCny": 160.45,
+          "creditUsd": 31.2,
+          "creditCny": 208.59,
+          "qtyBuying": 9,
+          "retailUsd": 37.99,
+          "retailCny": 253.98,
+          "qtyRetail": 3,
+          "marketUsd": 24.47,
+          "marketEur": 32.89,
+          "tcgplayerUrl": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F547740%3Fpage%3D1",
+          "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=768754&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+          "conditions": {
+            "nm_price": "37.99",
+            "nm_qty": 3,
+            "ex_price": "32.29",
+            "ex_qty": 0,
+            "vg_price": "28.49",
+            "vg_qty": 0,
+            "g_price": "24.69",
+            "g_qty": 0
+          },
+          "search": "arcanesignetarcanesignet秘法印记secretlairsecretlairdropsld820sld08200820nonfoil",
+          "cnSource": "mtgch_name"
+        }
+      ],
+      "officialGroup": [
+        {
+          "object": "card",
+          "id": "3722c7e8-bba3-4db0-a157-577cf37f53b4",
+          "oracle_id": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+          "multiverse_ids": [],
+          "tcgplayer_id": 547742,
+          "cardmarket_id": 781715,
+          "name": "Arcane Signet",
+          "lang": "en",
+          "released_at": "2024-04-08",
+          "uri": "https://api.scryfall.com/cards/3722c7e8-bba3-4db0-a157-577cf37f53b4",
+          "scryfall_uri": "https://scryfall.com/card/sld/820%E2%98%85/arcane-signet?utm_source=api",
+          "layout": "normal",
+          "highres_image": true,
+          "image_status": "highres_scan",
+          "image_updated_at": "2026-09-01T05:12:46Z",
+          "image_uris": {
+            "small": "https://cards.scryfall.io/small/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1788239566",
+            "normal": "https://cards.scryfall.io/normal/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1788239566",
+            "large": "https://cards.scryfall.io/large/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1788239566",
+            "png": "https://cards.scryfall.io/png/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.png?1788239566",
+            "art_crop": "https://cards.scryfall.io/art_crop/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1788239566",
+            "border_crop": "https://cards.scryfall.io/border_crop/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1788239566",
+            "thumb": "https://cards.scryfall.io/thumb/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.webp?1788239566",
+            "grid": "https://cards.scryfall.io/grid/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.webp?1788239566",
+            "display": "https://cards.scryfall.io/display/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.webp?1788239566",
+            "art": "https://cards.scryfall.io/art/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.webp?1788239566",
+            "crop": "https://cards.scryfall.io/crop/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.webp?1788239566",
+            "jpeg": "https://cards.scryfall.io/normal/front/3/7/3722c7e8-bba3-4db0-a157-577cf37f53b4.jpg?1788239566"
+          },
+          "mana_cost": "{2}",
+          "cmc": 2.0,
+          "type_line": "Artifact",
+          "oracle_text": "{T}: Add one mana of any color in your commander's color identity.",
+          "colors": [],
+          "color_identity": [],
+          "keywords": [],
+          "produced_mana": [
+            "B",
+            "G",
+            "R",
+            "U",
+            "W"
+          ],
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "games": [
+            "paper"
+          ],
+          "reserved": false,
+          "game_changer": false,
+          "foil": true,
+          "nonfoil": false,
+          "finishes": [
+            "foil"
+          ],
+          "oversized": false,
+          "promo": false,
+          "reprint": true,
+          "variation": false,
+          "set_id": "4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set": "sld",
+          "set_name": "Secret Lair Drop",
+          "set_type": "box",
+          "set_uri": "https://api.scryfall.com/sets/4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set_search_uri": "https://api.scryfall.com/cards/search?order=set&q=e%3Asld&unique=prints",
+          "scryfall_set_uri": "https://scryfall.com/sets/sld?utm_source=api",
+          "rulings_uri": "https://api.scryfall.com/cards/3722c7e8-bba3-4db0-a157-577cf37f53b4/rulings",
+          "prints_search_uri": "https://api.scryfall.com/cards/search?order=released&q=oracleid%3A0bc7f093-bef0-4f1a-852c-4b75ebf54838&unique=prints",
+          "collector_number": "820★",
+          "digital": false,
+          "rarity": "rare",
+          "card_back_id": "0aeebaf5-8c7d-4636-9e82-8c27447861f7",
+          "artist": "Rovina Cai",
+          "artist_ids": [
+            "b64d0979-4028-4409-8285-eec2fa282dd4"
+          ],
+          "illustration_id": "d8213794-1813-4516-a49d-acf6679a1a61",
+          "border_color": "borderless",
+          "frame": "2015",
+          "security_stamp": "oval",
+          "full_art": true,
+          "textless": false,
+          "booster": false,
+          "story_spotlight": false,
+          "promo_types": [
+            "sldbonus",
+            "rainbowfoil"
+          ],
+          "edhrec_rank": 3,
+          "prices": {
+            "usd": null,
+            "usd_foil": "42.53",
+            "usd_etched": null,
+            "eur": null,
+            "eur_foil": "40.00",
+            "tix": null
+          },
+          "related_uris": {
+            "tcgplayer_infinite_articles": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Farticles&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Farticles%3FproductLineName%3Dmagic%26q%3DArcane%2BSignet",
+            "tcgplayer_infinite_decks": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Fdecks&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Fdecks%3FproductLineName%3Dmagic%26q%3DArcane%2BSignet",
+            "edhrec": "https://edhrec.com/route/?cc=Arcane+Signet"
+          },
+          "purchase_uris": {
+            "tcgplayer": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F547742%3Fpage%3D1",
+            "cardmarket": "https://www.cardmarket.com/en/Magic/Products?idProduct=781715&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+            "cardhoarder": "https://www.cardhoarder.com/cards?affiliate_id=scryfall&data%5Bsearch%5D=Arcane+Signet&ref=card-profile&utm_campaign=affiliate&utm_medium=card&utm_source=scryfall"
+          }
+        },
+        {
+          "object": "card",
+          "id": "6002d99a-c7b4-4845-aca9-b55dabb62d9f",
+          "oracle_id": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+          "multiverse_ids": [],
+          "tcgplayer_id": 547740,
+          "cardmarket_id": 768754,
+          "name": "Arcane Signet",
+          "lang": "en",
+          "released_at": "2024-04-08",
+          "uri": "https://api.scryfall.com/cards/6002d99a-c7b4-4845-aca9-b55dabb62d9f",
+          "scryfall_uri": "https://scryfall.com/card/sld/820/arcane-signet?utm_source=api",
+          "layout": "normal",
+          "highres_image": true,
+          "image_status": "highres_scan",
+          "image_updated_at": "2026-09-01T05:12:29Z",
+          "image_uris": {
+            "small": "https://cards.scryfall.io/small/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1788239549",
+            "normal": "https://cards.scryfall.io/normal/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1788239549",
+            "large": "https://cards.scryfall.io/large/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1788239549",
+            "png": "https://cards.scryfall.io/png/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.png?1788239549",
+            "art_crop": "https://cards.scryfall.io/art_crop/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1788239549",
+            "border_crop": "https://cards.scryfall.io/border_crop/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1788239549",
+            "thumb": "https://cards.scryfall.io/thumb/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.webp?1788239549",
+            "grid": "https://cards.scryfall.io/grid/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.webp?1788239549",
+            "display": "https://cards.scryfall.io/display/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.webp?1788239549",
+            "art": "https://cards.scryfall.io/art/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.webp?1788239549",
+            "crop": "https://cards.scryfall.io/crop/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.webp?1788239549",
+            "jpeg": "https://cards.scryfall.io/normal/front/6/0/6002d99a-c7b4-4845-aca9-b55dabb62d9f.jpg?1788239549"
+          },
+          "mana_cost": "{2}",
+          "cmc": 2.0,
+          "type_line": "Artifact",
+          "oracle_text": "{T}: Add one mana of any color in your commander's color identity.",
+          "colors": [],
+          "color_identity": [],
+          "keywords": [],
+          "produced_mana": [
+            "B",
+            "G",
+            "R",
+            "U",
+            "W"
+          ],
+          "legalities": {
+            "standard": "not_legal",
+            "future": "not_legal",
+            "historic": "legal",
+            "timeless": "legal",
+            "gladiator": "legal",
+            "pioneer": "legal",
+            "modern": "legal",
+            "legacy": "legal",
+            "pauper": "legal",
+            "vintage": "legal",
+            "penny": "not_legal",
+            "commander": "legal",
+            "oathbreaker": "legal",
+            "standardbrawl": "legal",
+            "brawl": "legal",
+            "competitivebrawl": "legal",
+            "alchemy": "legal",
+            "paupercommander": "legal",
+            "duel": "legal",
+            "oldschool": "not_legal",
+            "premodern": "not_legal",
+            "predh": "not_legal",
+            "tlr": "legal"
+          },
+          "games": [
+            "paper"
+          ],
+          "reserved": false,
+          "game_changer": false,
+          "foil": false,
+          "nonfoil": true,
+          "finishes": [
+            "nonfoil"
+          ],
+          "oversized": false,
+          "promo": false,
+          "reprint": true,
+          "variation": false,
+          "set_id": "4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set": "sld",
+          "set_name": "Secret Lair Drop",
+          "set_type": "box",
+          "set_uri": "https://api.scryfall.com/sets/4d92a8a7-ccb0-437d-abdc-9d70fc5ed672",
+          "set_search_uri": "https://api.scryfall.com/cards/search?order=set&q=e%3Asld&unique=prints",
+          "scryfall_set_uri": "https://scryfall.com/sets/sld?utm_source=api",
+          "rulings_uri": "https://api.scryfall.com/cards/6002d99a-c7b4-4845-aca9-b55dabb62d9f/rulings",
+          "prints_search_uri": "https://api.scryfall.com/cards/search?order=released&q=oracleid%3A0bc7f093-bef0-4f1a-852c-4b75ebf54838&unique=prints",
+          "collector_number": "820",
+          "digital": false,
+          "rarity": "rare",
+          "card_back_id": "0aeebaf5-8c7d-4636-9e82-8c27447861f7",
+          "artist": "Rovina Cai",
+          "artist_ids": [
+            "b64d0979-4028-4409-8285-eec2fa282dd4"
+          ],
+          "illustration_id": "d8213794-1813-4516-a49d-acf6679a1a61",
+          "border_color": "borderless",
+          "frame": "2015",
+          "security_stamp": "oval",
+          "full_art": true,
+          "textless": false,
+          "booster": false,
+          "story_spotlight": false,
+          "promo_types": [
+            "sldbonus"
+          ],
+          "edhrec_rank": 3,
+          "prices": {
+            "usd": "24.47",
+            "usd_foil": null,
+            "usd_etched": null,
+            "eur": "32.89",
+            "eur_foil": null,
+            "tix": null
+          },
+          "related_uris": {
+            "tcgplayer_infinite_articles": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Farticles&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Farticles%3FproductLineName%3Dmagic%26q%3DArcane%2BSignet",
+            "tcgplayer_infinite_decks": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&trafcat=tcgplayer.com%2Fsearch%2Fdecks&u=https%3A%2F%2Fwww.tcgplayer.com%2Fsearch%2Fdecks%3FproductLineName%3Dmagic%26q%3DArcane%2BSignet",
+            "edhrec": "https://edhrec.com/route/?cc=Arcane+Signet"
+          },
+          "purchase_uris": {
+            "tcgplayer": "https://partner.tcgplayer.com/c/4931599/1830156/21018?subId1=api&u=https%3A%2F%2Fwww.tcgplayer.com%2Fproduct%2F547740%3Fpage%3D1",
+            "cardmarket": "https://www.cardmarket.com/en/Magic/Products?idProduct=768754&referrer=scryfall&utm_campaign=card_prices&utm_medium=text&utm_source=scryfall",
+            "cardhoarder": "https://www.cardhoarder.com/cards?affiliate_id=scryfall&data%5Bsearch%5D=Arcane+Signet&ref=card-profile&utm_campaign=affiliate&utm_medium=card&utm_source=scryfall"
+          }
+        }
+      ]
+    }
+  ]
+}
