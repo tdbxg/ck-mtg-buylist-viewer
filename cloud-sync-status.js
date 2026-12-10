@@ -1,12 +1,18 @@
 (function (root) {
   'use strict';
-  function describe(release) {
+  function describe(release, mode = 'buylist') {
     if (release?.status !== 'SYNCED') return null;
     const value = release.japanDataset?.refresh;
     if (!value || !['ready', 'pending', 'failed'].includes(value.state)) return null;
-    return {state: value.state, generatedAt: release.japanDataset.generatedAt,
-      message: value.state === 'pending' ? 'CK 页面已更新；差价正在后台重算，当前显示上次完整结果。'
-        : value.state === 'failed' ? 'CK 页面已更新；差价重算暂未完成，当前保留上次完整结果。' : ''};
+    const comparison = mode === 'opportunities' ? release.japanDataset.opportunities : null;
+    const ckCurrent = comparison?.ckObservedAt && comparison.ckObservedAt === value.targetCkGeneratedAt;
+    return {state: value.state, generatedAt: comparison?.generatedAt || release.japanDataset.generatedAt,
+      message: value.state === 'pending' ? (ckCurrent
+        ? '已按最新 CK 价格更新差价；日本店铺新批次仍在后台更新。'
+        : 'CK 页面已更新；差价正在后台重算，当前显示上次完整结果。')
+        : value.state === 'failed' ? (ckCurrent
+          ? '已按最新 CK 价格更新差价；日本店铺新批次暂未完成，保留已发布报价。'
+          : 'CK 页面已更新；差价重算暂未完成，当前保留上次完整结果。') : ''};
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = {describe};
   if (!root.document) return;
@@ -23,7 +29,7 @@
       const response = await fetch('./cloud-sync-status.json', {cache: 'no-store', signal: AbortSignal.timeout(8000)});
       if (response.status === 404) { disabled = true; return; }
       if (!response.ok) return;
-      const value = describe(await response.json());
+      const value = describe(await response.json(), document.body?.dataset?.mode);
       if (!value) return;
       state.latest = value; banner.hidden = !value.message; banner.textContent = value.message;
       banner.classList.toggle('error', value.state === 'failed');

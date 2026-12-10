@@ -178,6 +178,37 @@ def profile(phase, **counts):
     print(json.dumps({'phase': phase, 'peak_rss_bytes': peak, **counts}), file=sys.stderr, flush=True)
 
 
+def encoded_records(value, encoder):
+    """Use the C encoder per record, bounding memory by the largest record.
+
+    iterencode on a whole market walks every scalar in Python. The public
+    documents have a small header and large top-level record arrays, so their
+    framing can be streamed while each record uses the normal fast encoder.
+    Encoding singleton objects also preserves JSON's numeric-key semantics.
+    """
+    if isinstance(value, dict):
+        yield b'{'
+        for index, (name, part) in enumerate(value.items()):
+            if index: yield b','
+            if isinstance(part, (list, tuple)):
+                yield encoder.encode({name: []})[1:-2].encode('utf-8')
+                for row_index, row in enumerate(part):
+                    if row_index: yield b','
+                    yield encoder.encode(row).encode('utf-8')
+                yield b']'
+            else:
+                yield encoder.encode({name: part})[1:-1].encode('utf-8')
+        yield b'}'
+    elif isinstance(value, (list, tuple)):
+        yield b'['
+        for index, row in enumerate(value):
+            if index: yield b','
+            yield encoder.encode(row).encode('utf-8')
+        yield b']'
+    else:
+        yield encoder.encode(value).encode('utf-8')
+
+
 def write(name, value, root=None):
     """Atomically export without allocating a second full JSON document.
 
@@ -190,8 +221,8 @@ def write(name, value, root=None):
     encoder = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     def emit(stream):
         buffer = bytearray()
-        for chunk in encoder.iterencode(value):
-            buffer.extend(chunk.encode('utf-8'))
+        for chunk in encoded_records(value, encoder):
+            buffer.extend(chunk)
             if len(buffer) >= 1024 * 1024:
                 stream.write(buffer); buffer.clear()
         if buffer: stream.write(buffer)
@@ -225,8 +256,7 @@ def write_items(name, rows, root=None):
             emit(b'{"items":[')
             for row in rows:
                 if count: emit(b',')
-                for chunk in encoder.iterencode(row):
-                    emit(chunk.encode('utf-8'))
+                emit(encoder.encode(row).encode('utf-8'))
                 count += 1
                 quotes += len(row.get('quotes', []))
             emit(b']}')
@@ -358,14 +388,14 @@ def ck_finish_from_reference(row, reference=None):
     return ck_treatment({**row, 'variation': markers}, reference.get('treatmentPrint'))
 
 
-def newer_ck_quote(row, old_meta, recent, recent_meta, reference=None):
-    observed = old_meta['generatedAt']; source_time = old_meta.get('cardKingdomCreatedAt')
+def recent_ck_compatible(row, recent, reference=None):
+    """Identity-only part of the existing recent quote validation."""
     if recent and all(recent.get(k) == row.get(k) for k in ('sku', 'scryfallId', 'foil')):
         if NON_ENGLISH.search(recent.get('edition', '') + ' ' + recent.get('variation', '')):
-            return row, observed, source_time
+            return False
         treatment = ck_finish_from_reference(row, reference)
         if treatment is None or ck_finish_from_reference(recent, reference) != treatment:
-            return row, observed, source_time
+            return False
         reference = reference or {}
         exact = reference.get('treatmentPrint') or {}
         # Identity validation must use this newly observed row before its
@@ -375,10 +405,17 @@ def newer_ck_quote(row, old_meta, recent, recent_meta, reference=None):
             names = reference.get('names') or set()
             if names and (name_key(recent.get('name')) not in names
                           or (recent.get('ckName') and name_key(recent['ckName']) not in names)):
-                return row, observed, source_time
+                return False
         if any(row.get(k) is not None and recent.get(k) is not None and row.get(k) != recent.get(k)
                for k in ('scryfallSet', 'collectorNumber')):
-            return row, observed, source_time
+            return False
+        return True
+    return False
+
+
+def newer_ck_quote(row, old_meta, recent, recent_meta, reference=None):
+    observed = old_meta['generatedAt']; source_time = old_meta.get('cardKingdomCreatedAt')
+    if recent_ck_compatible(row, recent, reference):
         newer = recent_meta.get('capturedAt')
         if fresh(observed, newer, 24 * 365):
             row = {**row, **{k: recent[k] for k in ('conditions', 'cashUsd', 'qtyBuying') if k in recent}}
@@ -1330,7 +1367,20 @@ def require_named_catalog_evidence(catalog_items, by_product, references):
 
 
 def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None,
-          bigweb_partial=None, shops_snapshot=None, retail_snapshots=None, cardrush_status=None):
+          bigweb_partial=None, shops_snapshot=None, retail_snapshots=None, cardrush_status=None,
+          opportunity_cache=None):
+    arguments=(input_dir,output_dir,bigweb_snapshot,bigweb_progress,catalog_path,
+               bigweb_partial,shops_snapshot,retail_snapshots,cardrush_status)
+    if opportunity_cache:
+        from ck_opportunity_reprice import CacheWriter
+        with CacheWriter(opportunity_cache) as writer:
+            return _build(*arguments,cache_writer=writer)
+    return _build(*arguments)
+
+
+def _build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None,
+           bigweb_partial=None, shops_snapshot=None, retail_snapshots=None, cardrush_status=None,
+           cache_writer=None):
     input_dir = Path(input_dir or ROOT); output_dir = Path(output_dir or input_dir)
     at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     load = lambda name, default=None: read(name, input_dir, default)
@@ -1413,6 +1463,11 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     del catalog, needed_products
     profile('before_ck_stream')
     ck = read_ck_snapshot(input_dir / 'data.json.gz')
+    cache_state = None
+    if cache_writer:
+        from ck_opportunity_reprice import VERSION, identity_key, identity_digest, engine_digest
+        ck_keys = [identity_key(row) for row in ck['cards']]
+        cache_state = {'version': VERSION, 'ckIdentity': identity_digest(ck_keys)}
     coverage_diagnostics.update(ckFullRows=len(ck['cards']), ckMissingIdentity=sum(not r.get('scryfallId') or r.get('foil') is None for r in ck['cards']))
     # Old CK foil SKUs can retain the nonfoil SID after the reference catalog
     # splits a star-number foil into its own physical printing. Use the same
@@ -1425,6 +1480,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                 digest.update(chunk)
         foil_split_proofs = build_ck_foil_split_proofs(read_cards(path), source='sha256:' + digest.hexdigest())
     ck['cards'] = [repair_ck_foil_split(row, foil_split_proofs) for row in ck['cards']]
+    if cache_state is not None:
+        ck_row_keys = {id(row): digest for row, digest in zip(ck['cards'], ck_keys)}
     profile('after_ck_stream', cards=len(ck['cards']))
     needed = {r.get('scryfallId') for r in chain(records, retail_records) if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
     references = identity_references(ck['cards'], path, needed, chain(records, retail_records), foil_split_proofs=foil_split_proofs)
@@ -1583,7 +1640,12 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     del retail_records
     profile('retail_quote_graph_ready', cards=len(cards))
     recent_ck = read_ck_snapshot(input_dir / 'hareruya_ck_retail.json.gz', {'meta': {}, 'cards': []})
+    if cache_state is not None:
+        recent_keys = [identity_key(row) for row in recent_ck['cards']]
+        cache_state['recentIdentity'] = identity_digest(recent_keys)
     recent_ck['cards'] = [repair_ck_foil_split(row, foil_split_proofs) for row in recent_ck['cards']]
+    if cache_state is not None:
+        recent_row_keys = {id(row): digest for row, digest in zip(recent_ck['cards'], recent_keys)}
     del foil_split_proofs
     profile('recent_ck_streamed', cards=len(recent_ck['cards']))
     recent_skus = defaultdict(list)
@@ -1690,6 +1752,15 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             if card['finish'] in STRICT_NAMED_TREATMENTS:
                 source['treatmentEvidence']['ckSourceFields'] = {k: row.get(k) for k in
                     ('sku', 'scryfallId', 'scryfallSet', 'collectorNumber', 'name', 'ckName', 'edition', 'foil', 'variation')}
+        if cache_state is not None:
+            recent_row = recent_rows[0] if len(recent_rows) == 1 else None
+            recent_key = (recent_row_keys[id(recent_row)] if recent_ck_compatible(
+                rows[0], recent_row, references.get(rows[0]['scryfallId'])) else None)
+            cache_writer.add_template({'fullKey': ck_row_keys[id(rows[0])], 'recentKey': recent_key,
+                'card': {k: v for k, v in card.items() if k != 'quotes' and not k.startswith('_')},
+                'offer': make_offer(card, 'ck', 1, observed, row['ckUrl'], quantity=1,
+                                    currency='USD', original=1, source=source),
+                'sales': list(sales.get(identity, [])), 'buys': list(buys.get(identity, []))})
         conditions = row.get('conditions', {}); cost = float(conditions.get('nm_price') or 0)
         if cost > 0:
             sales[identity].append({**make_offer(card, 'ck', cost * usd_jpy, observed, row['ckUrl'], quantity=conditions.get('nm_qty'), currency='USD', original=cost, source=source), 'sourceTimeRaw': source_time})
@@ -1710,6 +1781,9 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                 for buy in buys.get(identity, []):
                     result = opportunity(cards[identity], sale, buy, at, fresh(fx.get('sourceAt'), at, 72))
                     if result: opportunities.append(result)
+                    if result and cache_state is not None and sale['store'] != 'ck' and buy['store'] != 'ck':
+                        cache_writer.add_static({'card': {k: v for k, v in cards[identity].items()
+                            if k != 'quotes' and not k.startswith('_')}, 'sale': sale, 'buy': buy})
     opportunities.sort(key=lambda x: -x['grossJpy'])
     profile('opportunities_ready', opportunities=len(opportunities))
     for published_card in cards.values():
@@ -1802,6 +1876,10 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     write('japan-opportunities.json.gz', {'meta': meta, 'stores': sources, 'items': opportunities}, output_dir)
     write('japan-sources.json', {'meta': meta, 'stores': sources}, output_dir)
     write('japan-market-manifest.json', manifest, output_dir)
+    if cache_state is not None:
+        cache_state.update(meta=dict(meta), stores=sources, engineSha256=engine_digest(Path(__file__).parent))
+        cache_writer.finish(cache_state)
+        profile('opportunity_cache_written', templates=cache_writer.templates)
     current = {s['url'] for s in shards}
     for path in (output_dir / 'japan-data').glob('*.json.gz'):
         if re.fullmatch(r'[a-z0-9_]+-(?:card|sealed)-[a-f0-9]{16}\.json\.gz', path.name) and str(path.relative_to(output_dir)) not in current:
@@ -1822,6 +1900,8 @@ if __name__ == '__main__':
     parser.add_argument('--shops-snapshot', type=Path)
     parser.add_argument('--catalog', type=Path)
     parser.add_argument('--retail-snapshot', action='append', type=Path, default=[])
+    parser.add_argument('--opportunity-cache', type=Path)
     args = parser.parse_args()
     build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog,
-          args.bigweb_partial, args.shops_snapshot, args.retail_snapshot, args.cardrush_status)
+          args.bigweb_partial, args.shops_snapshot, args.retail_snapshot, args.cardrush_status,
+          args.opportunity_cache)

@@ -212,7 +212,10 @@
   }
   function updateStatus() {
     if (!payload) return;
-    const base = `${directorySaved ? '更新失败，使用已保存目录 · ' : ''}汇总生成 ${time(payload.meta.generatedAt)} · ${payload.stores.filter(s => (s.validQuotes ?? s.displayQuotes) > 0).length} 家日本店铺已有报价`;
+    const updated = payload.meta.calculationMode === 'verifiedCkReprice'
+      ? `差价更新 ${time(payload.meta.generatedAt)} · 日本店铺汇总 ${time(payload.meta.sourceSnapshotGeneratedAt)}`
+      : `汇总生成 ${time(payload.meta.generatedAt)}`;
+    const base = `${directorySaved ? '更新失败，使用已保存目录 · ' : ''}${updated} · ${payload.stores.filter(s => (s.validQuotes ?? s.displayQuotes) > 0).length} 家日本店铺已有报价`;
     $('status').textContent = opportunities ? `${base} · 1 USD ≈ ${fmt(payload.meta.usdJpy, 2)} JPY` : base;
     $('status').classList.toggle('error', directorySaved || Boolean(activeProgress.failed.length));
     if (!opportunities) {

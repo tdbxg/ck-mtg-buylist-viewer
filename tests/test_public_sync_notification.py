@@ -57,6 +57,10 @@ assert.equal(pending.generatedAt,'old');
 assert.match(pending.message,/上次完整结果/);
 assert.equal(describe({status:'SYNCED',japanDataset:{generatedAt:'new',refresh:{state:'ready'}}}).message,'');
 assert.match(describe({status:'SYNCED',japanDataset:{refresh:{state:'failed'}}}).message,/暂未完成/);
+const split={status:'SYNCED',japanDataset:{generatedAt:'shop-generation',refresh:{state:'pending',targetCkGeneratedAt:'ck-new'},opportunities:{generatedAt:'new-spreads',ckObservedAt:'ck-new'}}};
+assert.equal(describe(split,'opportunities').generatedAt,'new-spreads');
+assert.match(describe(split,'opportunities').message,/最新 CK 价格/);
+assert.equal(describe(split,'buylist').generatedAt,'shop-generation');
 """
         subprocess.run(['node', '-e', program], cwd=ROOT, check=True, capture_output=True)
 
