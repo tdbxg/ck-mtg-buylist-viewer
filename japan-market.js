@@ -322,8 +322,22 @@
     } catch (error) {
       if (epoch !== loadEpoch) return;
       $('status').textContent = '目录加载失败，请稍后点“刷新报价”重试。'; $('status').classList.add('error'); console.error(error);
-    } finally { if (epoch === loadEpoch) $('refresh').disabled = false; }
+    } finally {
+      if (epoch === loadEpoch) {
+        $('refresh').disabled = false;
+        refreshAfterCloudBuild({detail: window.MtgCloudSync?.latest});
+      }
+    }
   }
+  let lastCloudReload = '';
+  function refreshAfterCloudBuild(event) {
+    const ready = event.detail;
+    if (!payload || ready?.state !== 'ready' || !ready.generatedAt || $('refresh').disabled
+        || ready.generatedAt === payload.meta?.generatedAt || ready.generatedAt === lastCloudReload) return;
+    lastCloudReload = ready.generatedAt;
+    void load();
+  }
+  document.addEventListener('cloud-sync-ready', refreshAfterCloudBuild);
   function applyDisplayPreferences() {
     if ($('pageSize')) $('pageSize').value = String(display.pageSize);
     if ($('density')) $('density').value = display.density;

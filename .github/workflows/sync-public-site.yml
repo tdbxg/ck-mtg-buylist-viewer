@@ -1,0 +1,39 @@
+name: Sync public website
+
+on:
+  workflow_run:
+    workflows: ["Update Card Kingdom buylist"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notify-public-cloud-sync
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/notify_public_sync.py
+            /last_update.json
+      - name: Notify the restricted cloud receiver and verify public CK metadata
+        env:
+          CK_PUBLIC_SYNC_SSH_KEY: ${{ secrets.CK_PUBLIC_SYNC_SSH_KEY }}
+          CK_PUBLIC_SYNC_KNOWN_HOSTS: ${{ vars.CK_PUBLIC_SYNC_KNOWN_HOSTS }}
+        run: python3 scripts/notify_public_sync.py
