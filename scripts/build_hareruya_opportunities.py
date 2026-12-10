@@ -38,6 +38,8 @@ from hareruya_sld_star_identity import (resolve_hareruya_sld_star, hareruya_sld_
                                        ck_sld_star_pair_matches, sld_star_target)
 from hareruya_catalog_category_identity import (catalog_category_required, resolve_catalog_category,
                                                 catalog_category_pair_evidence)
+from hareruya_30a_identity import (thirtieth_descriptor, thirtieth_name_row, resolve_thirtieth,
+    thirtieth_official_required, thirtieth_pair_evidence, ck_thirtieth_matches)
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "hareruya_opportunities.json"
@@ -138,6 +140,8 @@ def resolution_key(row, code, finish):
 
 def hareruya_identity(row, resolutions=None, at=None):
     row = repair_stored_title_names(row)
+    if thirtieth_descriptor(row):
+        return resolve_thirtieth(row, resolutions, at)
     if catalog_category_required(row):
         return resolve_catalog_category(row, resolutions, at)
     title = row.get("variation") or ""
@@ -231,6 +235,8 @@ def hareruya_identity(row, resolutions=None, at=None):
 
 
 def ck_key(row, exact=None):
+    if thirtieth_official_required(exact):
+        return (exact['set'], number(row.get('collectorNumber')), 'nonfoil' if ck_thirtieth_matches(row, exact) else None)
     star = (exact or {}).get('hareruyaSLDStarSplitEvidence')
     if star:
         return ('sld', number(row.get('collectorNumber')), star['finish'] if ck_sld_star_pair_matches(row, star) else None)
@@ -377,7 +383,8 @@ def count_candidate_identities(parsed, index, identities):
                         and exact.get('lang') == 'en'
                         and (exact.get('set'), category_number(exact.get('collector_number'), exact.get('set'))) == identity[:2]
                         and (official_treatment_supported(exact, identity[2]) or official_promo_type(exact, identity[2])))
-            if anchored and not names_match_print(category_name_row(row) if category_descriptor(row) else row, exact):
+            name_row = thirtieth_name_row(row) if thirtieth_descriptor(row) else category_name_row(row) if category_descriptor(row) else row
+            if anchored and not names_match_print(name_row, exact):
                 continue
         counts[identity] += 1
     return counts
@@ -391,6 +398,9 @@ def valid_print(row, card, identity, exact):
         return False
     if (exact.get("set"), category_number(exact.get("collector_number"), exact.get('set'))) != identity[:2]:
         return False
+    if thirtieth_official_required(exact) or thirtieth_descriptor(row):
+        group = exact.get('hareruya30ACandidates') or {}
+        return bool(group.get('complete') is True and thirtieth_pair_evidence(row, card, exact, group.get('cards')))
     if catalog_category_required(row):
         group = exact.get('hareruyaCatalogCategoryCandidates') or {}
         return bool(group.get('complete') is True and
@@ -598,6 +608,9 @@ def build_catalog(hareruya, retail, fx, identities, history, at, resolutions=Non
             rows[-1].update(currentComparison=False, reverseCurrent=False, reverseEligible=False)
         if card:
             rows[-1]['treatmentEvidence'] = treatment_evidence(row, card, identity, exact)
+            anniversary = thirtieth_pair_evidence(row, card, exact, (exact.get('hareruya30ACandidates') or {}).get('cards'))
+            if anniversary:
+                rows[-1]['anniversaryEvidence'] = anniversary
             directory = catalog_category_pair_evidence(row, card, exact,
                 (exact.get('hareruyaCatalogCategoryCandidates') or {}).get('cards'))
             if directory:
@@ -687,6 +700,9 @@ def build_feed(hareruya, retail, fx, identities, previous, at, failures=(), hist
                       "treatmentEvidence": treatment_evidence(row, card, identity, exact),
                       "scryfallUrl": exact.get("scryfall_uri", "")})
         rainbow = hareruya_rainbow_evidence(row, exact.get('hareruyaRainbowSplitEvidence'))
+        anniversary = thirtieth_pair_evidence(row, card, exact, (exact.get('hareruya30ACandidates') or {}).get('cards'))
+        if anniversary:
+            items[-1]['anniversaryEvidence'] = anniversary
         directory = catalog_category_pair_evidence(row, card, exact,
             (exact.get('hareruyaCatalogCategoryCandidates') or {}).get('cards'))
         if directory:

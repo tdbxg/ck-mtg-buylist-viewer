@@ -35,6 +35,9 @@ from hareruya_sld_star_identity import (METHOD as SLD_STAR_METHOD, hareruya_sld_
 from hareruya_catalog_category_identity import (catalog_category_required, catalog_category_descriptor,
     source_identity as directory_source_identity, TARGET_SETS as DIRECTORY_TARGET_SETS,
     catalog_category_pair_evidence, revalidate_catalog_category_evidence, ck_catalog_category_matches)
+from hareruya_30a_identity import (TARGET_SETS as THIRTIETH_SETS, thirtieth_source_scope,
+    thirtieth_descriptor, thirtieth_source_identity, thirtieth_name_row, thirtieth_official_required,
+    thirtieth_pair_evidence, revalidate_thirtieth_evidence, ck_thirtieth_matches)
 from cardrush_health import source_health
 from match_cardrush_buylist import parse_name, set_code, number
 from build_hareruya_opportunities import card_name_keys, name_key, hareruya_identity
@@ -110,7 +113,7 @@ def restore_authoritative_titles(light, path):
     wanted = defaultdict(list)
     for row in light['items']:
         if row.get('language') == 'EN' and (not row.get('variation') or
-                (catalog_category_required(row) and 'identityEvidence' not in row)):
+                ((catalog_category_required(row) or thirtieth_source_scope(row)) and 'identityEvidence' not in row)):
             wanted[(str(row['productId']), row['language'])].append(row)
     additions, seen = {}, set()
     metadata = None
@@ -129,7 +132,7 @@ def restore_authoritative_titles(light, path):
         if (all(compact.get(field) == source.get(field) for field in fields)
                 and (not compact.get('variation') or compact['variation'] == source['variation'])):
             extra = {} if compact.get('variation') else {'variation': source['variation']}
-            if catalog_category_required(source) and 'identityEvidence' not in compact and source.get('identityEvidence'):
+            if (catalog_category_required(source) or thirtieth_source_scope(source)) and 'identityEvidence' not in compact and source.get('identityEvidence'):
                 extra['identityEvidence'] = source['identityEvidence']
             additions[identity] = extra
     if (not isinstance(metadata, dict) or not metadata.get('generatedAt')
@@ -235,6 +238,8 @@ def key(sid, foil, lang, finish=None):
 
 def ck_finish_from_reference(row, reference=None):
     reference = reference or {}
+    if thirtieth_official_required(reference.get('treatmentPrint')):
+        return 'nonfoil' if ck_thirtieth_matches(row, reference['treatmentPrint']) else None
     if reference.get('catalogCategoryRequired'):
         return ('foil' if row.get('foil') else 'nonfoil') if ck_catalog_category_matches(row, reference.get('treatmentPrint')) else None
     if reference.get('sldStarSplitProof'):
@@ -322,6 +327,7 @@ def opportunity(card, sale, buy, at, fx_fresh):
     if sale.get('retailSource'): offer_id += '|' + sale['sourceProductId']
     return {'id': offer_id,
             **{field: card.get(field) for field in CARD_FIELDS}, 'sale': sale, 'buy': buy,
+            **({'anniversaryEvidence': card['anniversaryEvidence']} if card.get('anniversaryEvidence') else {}),
             'grossJpy': round(buy['priceJpy'] - sale['priceJpy'], 2),
             'status': 'recentInStock' if not reasons else 'review', 'reasons': reasons}
 
@@ -457,6 +463,7 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
     promo_groups = defaultdict(dict)
     category_groups = defaultdict(dict)
     directory_groups = defaultdict(dict)
+    thirtieth_groups = defaultdict(dict)
     directory_sids = set()
     official_set_names = set()
     named_treatment_groups = defaultdict(set)
@@ -492,6 +499,9 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
             if card.get('lang') == 'en' and card.get('set') in DIRECTORY_TARGET_SETS:
                 for name in card_name_keys(card):
                     directory_groups[(card['set'], name)][card['id']] = card
+            if card.get('lang') == 'en' and card.get('set') in THIRTIETH_SETS:
+                for name in card_name_keys(card):
+                    thirtieth_groups[(card['set'], name)][card['id']] = card
             if card.get('lang') == 'en' and re.fullmatch(r'p[a-z0-9]{2,5}', str(card.get('set') or '')):
                 for name in card_name_keys(card):
                     promo_groups[(card['set'], name)][card['id']] = card
@@ -511,7 +521,7 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
                 if card.get('set') == '40k' and 'surgefoil' in (card.get('promo_types') or []):
                     references[card['id']]['surgePrint'] = {k: card.get(k) for k in
                         ('id', 'name', 'set', 'collector_number', 'lang', 'finishes', 'promo_types')}
-                if card['id'] in directory_sids or card['id'] in treatment_sids or card.get('set') in TARGET_SETS or set(card.get('promo_types') or []) & {'planeswalkerdeck', 'prerelease', 'promopack'}:
+                if card['id'] in directory_sids or card['id'] in treatment_sids or card.get('set') in TARGET_SETS | THIRTIETH_SETS or set(card.get('promo_types') or []) & {'planeswalkerdeck', 'prerelease', 'promopack'}:
                     references[card['id']]['treatmentPrint'] = {k: card.get(k) for k in
                         ('id', 'name', 'set', 'set_name', 'collector_number', 'lang', 'finishes', 'promo_types',
                          'oversized', 'printed_name', 'flavor_name', 'card_faces', 'layout', 'type_line', 'attraction_lights', 'secretLairAliasEvidence',
@@ -529,6 +539,11 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
         if reference.get('treatmentPrint'):
             reference['treatmentPrint'] = with_category_set_name(reference['treatmentPrint'], set_names)
         exact = reference.get('treatmentPrint') or {}
+        if exact.get('set') in THIRTIETH_SETS:
+            candidates = {}
+            for name in card_name_keys(exact):
+                candidates.update(thirtieth_groups[(exact['set'], name)])
+            reference['anniversaryCandidates'] = list(candidates.values())
         if reference.get('catalogCategoryRequired'):
             candidates = {}
             for name in card_name_keys(exact):
@@ -564,6 +579,9 @@ def identity_references(ck_cards, catalog_path, needed, source_rows=(), foil_spl
 
 def name_matches_identity(row, references):
     ref = references.get(row.get('scryfallId'))
+    anniversary = row.get('anniversaryEvidence')
+    if anniversary and row.get('name') == (anniversary.get('hareruya') or {}).get('name'):
+        return bool(ref and name_key(thirtieth_name_row(anniversary['hareruya'])['name']) in ref['names'])
     category = row.get('categoryEvidence')
     if category and row.get('name') == (category.get('hareruya') or {}).get('name'):
         return bool(ref and name_key(category_name_row(category['hareruya'])['name']) in ref['names'])
@@ -573,6 +591,17 @@ def name_matches_identity(row, references):
 def treatment_matches_identity(row, references):
     """Special treatments require source labels and an official physical print."""
     finish = row.get('finish')
+    anniversary = row.get('anniversaryEvidence')
+    ref = references.get(row.get('scryfallId'), {})
+    exact = ref.get('treatmentPrint')
+    if anniversary:
+        return bool(exact and revalidate_thirtieth_evidence(anniversary, exact, ref.get('anniversaryCandidates'))
+                    and anniversary['scryfallId'] == row.get('scryfallId') and finish == 'nonfoil'
+                    and str(row.get('set') or '').lower() == exact['set']
+                    and number(row.get('collectorNumber')) == number(exact['collector_number']))
+    if row.get('store') == 'hareruya' and (thirtieth_official_required(exact) or
+            (str(row.get('set') or '').lower() in THIRTIETH_SETS and not exact)):
+        return False
     directory = row.get('catalogCategoryEvidence')
     if directory:
         ref = references.get(row.get('scryfallId'), {})
@@ -773,6 +802,14 @@ def current_catalog_category_source_matches(row, evidence):
                 and saved.get('finish') == evidence.get('finish'))
 
 
+def current_thirtieth_source_matches(row, evidence):
+    saved = (evidence or {}).get('anniversaryEvidence')
+    return bool(saved and thirtieth_descriptor(row)
+                and thirtieth_source_identity(row) == saved.get('hareruya')
+                and saved.get('scryfallId') == evidence.get('scryfallId')
+                and saved.get('finish') == evidence.get('finish'))
+
+
 def current_rainbow_source_matches(row, evidence):
     saved = (evidence or {}).get('hareruyaIdentityRepairEvidence')
     star = ((saved or {}).get('proof') or {}).get('method') == SLD_STAR_METHOD
@@ -832,7 +869,10 @@ def raw_records(hr, cr, matched, compare, catalog, extra):
             base.update(variant='Alternate Fourth Edition', matchStatus='variantUnverified', identityResolved=False)
             yield base
             continue
-        if current_catalog_category_source_matches(row, evidence):
+        if current_thirtieth_source_matches(row, evidence):
+            base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber', 'finish', 'anniversaryEvidence')})
+            base.update(foil=False, matchStatus='verified', identityResolved=True)
+        elif current_catalog_category_source_matches(row, evidence):
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber', 'finish', 'catalogCategoryEvidence')})
             base.update(foil=evidence['finish'] == 'foil', matchStatus='verified', identityResolved=True)
         elif current_category_source_matches(row, evidence):
@@ -848,7 +888,7 @@ def raw_records(hr, cr, matched, compare, catalog, extra):
         elif current_special_source_matches(row, evidence):
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber', 'finish', 'treatmentEvidence')})
             base.update(foil=None, matchStatus='verified', identityResolved=True)
-        elif evidence and not catalog_category_required(row) and not evidence.get('promoEvidence') and not evidence.get('categoryEvidence') and row.get('set') not in CATEGORIES and not rainbow_source_evidence_required(row, evidence) and row.get('foil') is not None and evidence['finish'] == base['finish']:
+        elif evidence and not evidence.get('anniversaryEvidence') and not thirtieth_descriptor(row) and not catalog_category_required(row) and not evidence.get('promoEvidence') and not evidence.get('categoryEvidence') and row.get('set') not in CATEGORIES and not rainbow_source_evidence_required(row, evidence) and row.get('foil') is not None and evidence['finish'] == base['finish']:
             base.update({k: evidence[k] for k in ('scryfallId', 'set', 'collectorNumber') if evidence.get(k)})
             base.update(matchStatus='verified', identityResolved=True)
         else:
@@ -906,7 +946,7 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             **{k: source.get(k) for k in ('productType', 'condition', 'conditionRaw', 'conditionBasis', 'finish', 'foil', 'unit', 'sourceProductId', 'matchStatus', 'sourceUpdatedAt', 'image', 'rawName', 'rawSet', 'sourceSha256', 'finishEvidence', 'matchEvidence', 'treatmentEvidence', 'variant', 'comment', 'quantityMeaning')},
             **{k: source[k] for k in ('sourceFile', 'sourcePage', 'sourceRow', 'sourceCol', 'sourceDocumentDate', 'sourceUpdatedAtRaw', 'perCustomerLimit') if source.get(k) is not None},
             **{k: source[k] for k in ('retailSource', 'stockStatus', 'stockEvidence', 'taxIncluded', 'priceEvidence') if k in source},
-            **{k: source[k] for k in ('sourceCollectorNumber', 'sourceScryfallSet', 'ckIdentityRepairEvidence', 'promoEvidence', 'categoryEvidence', 'hareruyaIdentityRepairEvidence', 'catalogCategoryEvidence', 'quoteConflict', 'opportunityExcludedReason') if source.get(k) is not None},
+            **{k: source[k] for k in ('sourceCollectorNumber', 'sourceScryfallSet', 'ckIdentityRepairEvidence', 'promoEvidence', 'categoryEvidence', 'hareruyaIdentityRepairEvidence', 'catalogCategoryEvidence', 'anniversaryEvidence', 'quoteConflict', 'opportunityExcludedReason') if source.get(k) is not None},
             'sourceImage': source.get('sourceImage') or source.get('image'),
             'sourceName': source.get('sourceName') or source.get('name'),
             'sourceCn': source.get('sourceCn', source.get('cn')),
@@ -931,6 +971,28 @@ def validated_partial(path):
             raise ValueError('BIGWEB partial row is duplicated or lacks source evidence')
         identifiers.add(identifier)
     return data
+
+
+def require_thirtieth_catalog_evidence(catalog_items, by_product, references):
+    """Reject an older identity snapshot before this runtime writes any output.
+
+    Retro/token source admission and its matching runtime must be published
+    together. A stale catalog cannot silently downgrade previously verified
+    prints while an atomic publisher treats the build as successful.
+    """
+    missing = []
+    for proof in catalog_items:
+        if proof.get('matchStatus') != 'verified' or proof.get('language') != 'EN':
+            continue
+        if proof.get('anniversaryEvidence'):
+            continue
+        source = by_product.get((str(proof.get('productId')), 'EN')) or {}
+        exact = (references.get(proof.get('scryfallId')) or {}).get('treatmentPrint') or {}
+        if thirtieth_official_required(exact) or thirtieth_descriptor(source):
+            missing.append(str(proof.get('productId')))
+    if missing:
+        raise ValueError('30A source/runtime mismatch: verified catalog requires anniversaryEvidence; '
+                         'rebuild source identities before publication: ' + ','.join(sorted(missing)))
 
 
 def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress=None, catalog_path=None,
@@ -1032,6 +1094,7 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
     profile('after_ck_stream', cards=len(ck['cards']))
     needed = {r.get('scryfallId') for r in chain(records, retail_records) if r.get('identityResolved')} | {r.get('scryfallId') for r in ck['cards']}
     references = identity_references(ck['cards'], path, needed, chain(records, retail_records), foil_split_proofs=foil_split_proofs)
+    require_thirtieth_catalog_evidence(catalog_items, by_product, references)
     cn_indexes = chinese_name_index(ck['cards'])
     del needed
     profile('references_ready', references=len(references))
@@ -1086,6 +1149,8 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
             cards[identity]['categoryEvidence'] = row['categoryEvidence']
         if row.get('catalogCategoryEvidence') and treatment_matches_identity(row, references):
             cards[identity]['catalogCategoryEvidence'] = row['catalogCategoryEvidence']
+        if row.get('anniversaryEvidence') and treatment_matches_identity(row, references):
+            cards[identity]['anniversaryEvidence'] = row['anniversaryEvidence']
         if row.get('hareruyaIdentityRepairEvidence') and treatment_matches_identity(row, references):
             cards[identity]['hareruyaIdentityRepairEvidence'] = row['hareruyaIdentityRepairEvidence']
         return cards[identity]
@@ -1127,12 +1192,13 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
         if not price or row.get('retailVerified') is not True: continue
         if normalize(row)['productType'] != 'card': continue
         if proof.get('promoEvidence') and not current_promo_source_matches(row, proof): continue
+        if proof.get('anniversaryEvidence') and not current_thirtieth_source_matches(row, proof): continue
         if (catalog_category_required(row) or proof.get('catalogCategoryEvidence')) and not current_catalog_category_source_matches(row, proof): continue
         if (proof.get('categoryEvidence') or row.get('set') in CATEGORIES) and proof['finish'] in ('foil', 'nonfoil') and not current_category_source_matches(row, proof): continue
         if rainbow_source_evidence_required(row, proof) and not current_rainbow_source_matches(row, proof): continue
         if proof['finish'] not in ('foil', 'nonfoil') and not (current_special_source_matches(row, proof) or current_rainbow_source_matches(row, proof)): continue
         if not name_matches_identity(proof, references) or not name_matches_identity({**row, 'scryfallId': proof['scryfallId'],
-                'categoryEvidence': proof.get('categoryEvidence')}, references): continue
+                'categoryEvidence': proof.get('categoryEvidence'), 'anniversaryEvidence': proof.get('anniversaryEvidence')}, references): continue
         current_proof = {**proof, 'store': 'hareruya', 'rawSet': row.get('set'),
                          'variation': row.get('variation'), 'language': row.get('language')}
         if not treatment_matches_identity(current_proof, references): continue
@@ -1192,6 +1258,11 @@ def build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progress
                                                  recent_ck['meta'], references.get(row['scryfallId']))
         source = normalize({**card, 'sourceProductId': row['sku'], 'condition': 'NM', 'matchStatus': 'verified', 'conditionBasis': 'Explicit CK NM retail / standard buylist'})
         exact = references.get(row['scryfallId'], {}).get('treatmentPrint') or {}
+        if card.get('anniversaryEvidence'):
+            current_anniversary = thirtieth_pair_evidence(card['anniversaryEvidence']['hareruya'], row, exact,
+                references[row['scryfallId']].get('anniversaryCandidates'))
+            if not current_anniversary: continue
+            source['anniversaryEvidence'] = current_anniversary
         if card.get('catalogCategoryEvidence'):
             current_directory = catalog_category_pair_evidence(card['catalogCategoryEvidence']['hareruya'], row, exact,
                 references[row['scryfallId']].get('catalogCategoryCandidates'))

@@ -186,12 +186,19 @@ def build_proofs(cards, hareruya, at, source, source_at):
                                             sld_star_resolution_key)
     from hareruya_catalog_category_identity import (catalog_category_descriptor, catalog_category_required,
                                                     catalog_category_resolution_key)
+    from hareruya_30a_identity import thirtieth_descriptor, thirtieth_resolution_key
     import re
     wanted, targets, alias_targets, promo_targets = set(), [], set(), []
     category_targets = []
     directory_targets = []
+    thirtieth_targets = []
     for original_row in hareruya.get("items", []):
         row = repair_stored_title_names(original_row)
+        anniversary = thirtieth_descriptor(row)
+        if anniversary:
+            wanted.add((anniversary['nameKey'], anniversary['set']))
+            thirtieth_targets.append((row, anniversary))
+            continue
         if catalog_category_required(row):
             desc = catalog_category_descriptor(row)
             if desc:
@@ -352,4 +359,12 @@ def build_proofs(cards, hareruya, at, source, source_at):
         projection = [{k: c.get(k) for k in FIELDS} for c in group]
         for exact in group:
             exact['hareruyaCatalogCategoryCandidates'] = {'complete': True, 'cards': projection}
+    for row, desc in thirtieth_targets:
+        group = list(groups[(desc['nameKey'], desc['set'])].values())
+        resolutions[thirtieth_resolution_key(row)] = {
+            'source': source, 'sourceUpdatedAt': source_at, 'acquiredAt': at,
+            'checkedAt': source_at, 'complete': True, 'method': 'completeOfficial30ANameGroup', 'cards': group}
+        projection = [{k: c.get(k) for k in FIELDS} for c in group]
+        for exact in group:
+            exact['hareruya30ACandidates'] = {'complete': True, 'cards': projection}
     return resolutions, identities
