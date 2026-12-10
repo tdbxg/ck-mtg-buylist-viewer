@@ -1,11 +1,11 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-09T19:01:54+00:00",
-    "lastNewPostAt": "2026-12-09T19:01:54+00:00",
-    "lastSuccessfulAt": "2026-12-09T19:01:54+00:00",
+    "lastCheckedAt": "2026-12-10T08:24:48+00:00",
+    "lastNewPostAt": "2026-12-10T08:24:48+00:00",
+    "lastSuccessfulAt": "2026-12-10T08:24:48+00:00",
     "status": "ok",
-    "newItems": 2,
-    "items": 152,
+    "newItems": 1,
+    "items": 153,
     "accounts": 1,
     "latestPublishedAt": "2026-12-09T09:00:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-09T19:01:54+00:00",
+        "checkedAt": "2026-12-10T08:24:48+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -32,6 +32,22 @@
       "text": "【買取情報】\n✨スタンダードレア土地買取中!!✨\n\n《リバーパイアーの境界》 2,500円買取\n《行き届いた書庫》 2,500円買取\n《轟音の滝》 2,500円買取\n《地底の遺体安置所》 1,800円買取\n\n1枚からお気軽にどうぞ🙌\nスリーブのまま持込OK‼️\n全店同額買取です✨ https://t.co/mzoiGsFjjo",
       "images": [
         "https://pbs.twimg.com/media/HZE3qEva8AAvsKE.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2130527870338658672",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130527870338658672",
+      "publishedAt": "2026-12-09T05:00:02+00:00",
+      "collectedAt": "2026-12-10T08:24:48+00:00",
+      "text": "【買取情報】\n晴れる屋のネット買取「えらんで買取」なら\n到着からなんと1⃣日で査定結果が届きます\n\n「このカード、今すぐ買い取りに出したい」💦\nそんなあなたには晴れる屋の「えらんで買取」がオススメ‼️\n\nえらんで買取の詳細はこちらから→https://t.co/b359mGP6Gc https://t.co/DI3vNtlEX4",
+      "images": [
+        "https://pbs.twimg.com/media/HY6HJMnb0AEnRa5.jpg",
+        "https://pbs.twimg.com/media/HY6HJ8_bcAAhVYo.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
