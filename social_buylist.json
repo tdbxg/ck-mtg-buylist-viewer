@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-11T02:17:07+00:00",
-    "lastNewPostAt": "2026-12-11T02:17:07+00:00",
-    "lastSuccessfulAt": "2026-12-11T02:17:07+00:00",
+    "lastCheckedAt": "2026-12-11T18:14:43+00:00",
+    "lastNewPostAt": "2026-12-11T18:14:43+00:00",
+    "lastSuccessfulAt": "2026-12-11T18:14:43+00:00",
     "status": "ok",
-    "newItems": 3,
-    "items": 156,
+    "newItems": 5,
+    "items": 161,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-10T12:00:04+00:00",
+    "latestPublishedAt": "2026-12-11T12:00:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-11T02:17:07+00:00",
+        "checkedAt": "2026-12-11T18:14:43+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,66 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2131358335056425146",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131358335056425146",
+      "publishedAt": "2026-12-11T12:00:00+00:00",
+      "collectedAt": "2026-12-11T18:14:43+00:00",
+      "text": "【買取情報】\n✨『マジック：ザ・ギャザリング | スター・トレック』サージFoil 買取中!!✨\n\n《ジェイムズ・T・カーク船長》 9,000円買取\n《ジャン＝リュック・ピカード艦長》 8,000円買取\n《データ少佐》 5,000円買取\n《復讐心、カーン》 4,000円買取\n\n1枚からお気軽にどうぞ🙌 https://t.co/StLgBz0iXM",
+      "images": [
+        "https://pbs.twimg.com/media/HZPVNqja0AAmNFH.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2131328153788281291",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131328153788281291",
+      "publishedAt": "2026-12-11T10:00:04+00:00",
+      "collectedAt": "2026-12-11T18:14:43+00:00",
+      "text": "【買取情報】\n✨『マジック：ザ・ギャザリング | スター・トレック』シングルカード買取中!!✨\n\n《ディープ・スペース・ナイン》 7,000円買取\n《ジェイムズ・T・カーク船長》 4,000円買取\n《札を仕込むQ》 2,500円買取\n《生ける遺産、ジャッジア・ダックス》 1,800円買取\n\nスリーブのまま持込OK🙌 https://t.co/td7GqYG6Y2",
+      "images": [
+        "https://pbs.twimg.com/media/HZPU11KaQAAcsrl.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2131305492266058185",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131305492266058185",
+      "publishedAt": "2026-12-11T08:30:01+00:00",
+      "collectedAt": "2026-12-11T18:14:43+00:00",
+      "text": "【買取情報】\n✨スタンダードレア土地買取中!!✨\n\n《サンビロウの境界》 2,500円買取\n《轟音の滝》 2,500円買取\n《マルチバースへの通り道》 1,800円買取\n《迷路庭園》 1,800円買取\n\nスリーブのまま持込OK🙌\n全店同額買取‼️査定中は無料プレイスペースへ✨ https://t.co/SEAS7YOs6C",
+      "images": [
+        "https://pbs.twimg.com/media/HZPUisxagAABaWK.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2131214888739414295",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131214888739414295",
+      "publishedAt": "2026-12-11T02:30:00+00:00",
+      "collectedAt": "2026-12-11T18:14:43+00:00",
+      "text": "【買取情報】\n✨パイオニア買取中！✨\n\n《モックス・アンバー》7,000円買取\n《偉大なる統一者、アトラクサ》 4,500円買取\n《グレートヘンジ》 4,000円買取\n《マナの合流点》 3,000円買取\n\nスリーブ抜き・仕分け不要で全店同額買取🙌\n査定の待ち時間は大会参加可能‼️ https://t.co/Af7KrWK3go",
+      "images": [
+        "https://pbs.twimg.com/media/HZOMhJ_aQAAiuE0.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2130995964173521173",
       "account": "hareruya_mtg",
@@ -62,6 +122,22 @@
       "text": "【買取情報】\n✨モダン買取中!!✨\n\n《オパールのモックス》 25,000円買取\n《宝石の洞窟》 6,000円買取\n《真実の解体者、コジレック》 5,000円買取\n《オークの弓使い》 5,000円買取\n\n面倒なカードの仕分けは不要‼️\nスリーブに入れたままお持ちください💨 https://t.co/A0LXo3FZjb",
       "images": [
         "https://pbs.twimg.com/media/HZKdz3hbMAAiP2q.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2130890251514126804",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2130890251514126804",
+      "publishedAt": "2026-12-10T05:00:00+00:00",
+      "collectedAt": "2026-12-11T18:14:43+00:00",
+      "text": "【買取情報】\n「1日……」\n\n「たったの1日で終わる買取査定があったら…」\n\nあります‼️\n晴れる屋のネット買取「えらんで買取」なら\n到着してから1⃣日以内に査定結果をお届け✉️💨\n\nえらんで買取の詳細はこちらから→https://t.co/b359mGOyQE https://t.co/mpkNBVrv55",
+      "images": [
+        "https://pbs.twimg.com/media/HY6HWsBakAAd5iF.jpg",
+        "https://pbs.twimg.com/media/HY6HXgBaoAAHSZg.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
