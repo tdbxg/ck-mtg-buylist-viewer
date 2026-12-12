@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-11T18:14:43+00:00",
-    "lastNewPostAt": "2026-12-11T18:14:43+00:00",
-    "lastSuccessfulAt": "2026-12-11T18:14:43+00:00",
+    "lastCheckedAt": "2026-12-12T09:44:25+00:00",
+    "lastNewPostAt": "2026-12-12T09:44:25+00:00",
+    "lastSuccessfulAt": "2026-12-12T09:44:25+00:00",
     "status": "ok",
-    "newItems": 5,
-    "items": 161,
+    "newItems": 3,
+    "items": 164,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-11T12:00:00+00:00",
+    "latestPublishedAt": "2026-12-12T06:00:02+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-11T18:14:43+00:00",
+        "checkedAt": "2026-12-12T09:44:25+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,36 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2131630135166284062",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131630135166284062",
+      "publishedAt": "2026-12-12T06:00:02+00:00",
+      "collectedAt": "2026-12-12T09:44:25+00:00",
+      "text": "【買取情報】\n✨スタンダード買取中！✨\n\n《司書、ワン・シー・トン》 7,000円買取\n《嵐の目、ウギン》 6,000円買取\n《月影》 6,000円買取\n《マインド・ストーン》 4,500円買取\n\nスリーブ抜き・仕分け不要で全店同額買取🙌\n査定の待ち時間は大会参加可能‼️ https://t.co/L1zpk1PwYa",
+      "images": [
+        "https://pbs.twimg.com/media/HZULqjVasAAXEoG.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2131562177978835421",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131562177978835421",
+      "publishedAt": "2026-12-12T01:30:00+00:00",
+      "collectedAt": "2026-12-12T09:44:25+00:00",
+      "text": "【買取情報】\n✨レガシー買取中！✨\n\n《直観》 35,000円買取\n《ファイレクシアン・ドレッドノート》 35,000円買取\n《金属細工師》 15,000円買取\n《意志の力》 11,000円買取\n\nスリーブ付きで持込OK🙆‍♀️\n仕分け不要＆全店同額買取です✨\n大会参加のついでにお気軽にお持ち込みを✨ https://t.co/Kp4YNAppcf",
+      "images": [
+        "https://pbs.twimg.com/media/HZTFUfObQAE66q8.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2131358335056425146",
       "account": "hareruya_mtg",
@@ -62,6 +92,22 @@
       "text": "【買取情報】\n✨スタンダードレア土地買取中!!✨\n\n《サンビロウの境界》 2,500円買取\n《轟音の滝》 2,500円買取\n《マルチバースへの通り道》 1,800円買取\n《迷路庭園》 1,800円買取\n\nスリーブのまま持込OK🙌\n全店同額買取‼️査定中は無料プレイスペースへ✨ https://t.co/SEAS7YOs6C",
       "images": [
         "https://pbs.twimg.com/media/HZPUisxagAABaWK.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2131252642018201757",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131252642018201757",
+      "publishedAt": "2026-12-11T05:00:01+00:00",
+      "collectedAt": "2026-12-12T09:44:25+00:00",
+      "text": "【買取情報】\nネット買取の「えらんで買取」を使えば\nなんと最速で到着から翌銀行営業日にお振込みも可能❗\n\nスピーディーな査定で迅速に査定結果をお伝えします✉️💨\n\nえらんで買取の詳細はこちらから→https://t.co/b359mGP6Gc https://t.co/zB0uBUEJqn",
+      "images": [
+        "https://pbs.twimg.com/media/HY6HmPxbQAA9qRB.jpg",
+        "https://pbs.twimg.com/media/HY6HnERboAARbYe.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
