@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-12T09:44:25+00:00",
-    "lastNewPostAt": "2026-12-12T09:44:25+00:00",
-    "lastSuccessfulAt": "2026-12-12T09:44:25+00:00",
+    "lastCheckedAt": "2026-12-13T01:43:13+00:00",
+    "lastNewPostAt": "2026-12-13T01:43:13+00:00",
+    "lastSuccessfulAt": "2026-12-13T01:43:13+00:00",
     "status": "ok",
-    "newItems": 3,
-    "items": 164,
+    "newItems": 1,
+    "items": 165,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-12T06:00:02+00:00",
+    "latestPublishedAt": "2026-12-12T12:00:05+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-12T09:44:25+00:00",
+        "checkedAt": "2026-12-13T01:43:13+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,24 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2131720744241422554",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131720744241422554",
+      "publishedAt": "2026-12-12T12:00:05+00:00",
+      "collectedAt": "2026-12-13T01:43:13+00:00",
+      "text": "【買取情報】\n🧐「あるぞ…\nこのカード、持ってた記憶が、ある…❗」\nそのカード、ぜひネット買取でお売りください‼️\n\n✨【EN】《土を食うもの/Terravore》[ODY] 緑R　2,500円✨\n✨【EN】《獣群の呼び声/Call of the Herd》[ODY] 緑R　1,800円✨\n✨【EN】《ハルマゲドン/Armageddon》[4ED] 白R https://t.co/zS5vQp6zrW",
+      "images": [
+        "https://pbs.twimg.com/media/HZURcumboAAgktp.jpg",
+        "https://pbs.twimg.com/media/HZURdzNaQAEk06h.jpg",
+        "https://pbs.twimg.com/media/HZURemQbkAAbfIW.jpg",
+        "https://pbs.twimg.com/media/HZURfozbYAAydz6.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2131630135166284062",
       "account": "hareruya_mtg",
