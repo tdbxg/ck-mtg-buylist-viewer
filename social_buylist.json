@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-14T05:53:04+00:00",
-    "lastNewPostAt": "2026-12-14T05:53:04+00:00",
-    "lastSuccessfulAt": "2026-12-14T05:53:04+00:00",
+    "lastCheckedAt": "2026-12-14T23:40:15+00:00",
+    "lastNewPostAt": "2026-12-14T23:40:15+00:00",
+    "lastSuccessfulAt": "2026-12-14T23:40:15+00:00",
     "status": "ok",
     "newItems": 1,
-    "items": 173,
+    "items": 174,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-13T12:00:03+00:00",
+    "latestPublishedAt": "2026-12-14T12:00:04+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-14T05:53:04+00:00",
+        "checkedAt": "2026-12-14T23:40:15+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,24 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2132445513999897034",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2132445513999897034",
+      "publishedAt": "2026-12-14T12:00:04+00:00",
+      "collectedAt": "2026-12-14T23:40:15+00:00",
+      "text": "【買取情報】\nネット買取では『モダン』で活躍中のカードたちを\n絶賛買取中です‼️\n\n✨【JP】(179)《オパールのモックス》[SOM] 茶R　25,000円✨\n✨【JP】(121)《精力の護符》[WWK] 茶R　3,500円✨\n✨【JP】(236)《影槍》[THB] 茶R　2,000円✨\n\n※12月14日時点 https://t.co/Jyq4XFF5kI",
+      "images": [
+        "https://pbs.twimg.com/media/HZfaEZhacAANemy.jpg",
+        "https://pbs.twimg.com/media/HZfaFU6bkAMYfdZ.jpg",
+        "https://pbs.twimg.com/media/HZfaGMMbwAAAjMA.jpg",
+        "https://pbs.twimg.com/media/HZfaHE5bQAAEaNv.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2132083124108439613",
       "account": "hareruya_mtg",
