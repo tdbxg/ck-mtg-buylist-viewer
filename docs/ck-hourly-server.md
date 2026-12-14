@@ -5,6 +5,10 @@ GitHub still collects CK and publishes the same nine CK-owned data files.
 The existing successful-workflow notification and atomic server publisher are
 unchanged. No Mac or logged-in desktop session is required.
 
+The completion notification accepts both the original workflow name and the
+`CK hourly *` run title. Its job also checks the fixed CK workflow ID before
+using the existing restricted sync receiver; unrelated workflows cannot notify it.
+
 The server uses a new, explicitly authorized deploy key for this repository.
 The private key remains root-only on the server and is passed to the restricted
 service through systemd LoadCredential. A writable deploy key grants repository

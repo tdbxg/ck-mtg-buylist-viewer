@@ -127,6 +127,11 @@ class GitRequestTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
+    def test_public_notification_accepts_hourly_titles_and_checks_workflow_id(self):
+        text = (ROOT / '.github/workflows/sync-public-site.yml').read_text()
+        self.assertIn('"Update Card Kingdom buylist", "CK hourly *"', text)
+        self.assertIn('github.event.workflow_run.workflow_id == 310059644', text)
+
     def test_original_workflow_remains_locked_and_gates_before_capture(self):
         text = (ROOT / '.github/workflows/update-buylist.yml').read_text()
         self.assertIn('hourly_slot:', text)
