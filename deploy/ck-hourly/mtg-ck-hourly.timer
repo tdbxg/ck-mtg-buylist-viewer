@@ -1,0 +1,11 @@
+[Unit]
+Description=Reliably request the existing CK workflow every hour
+
+[Timer]
+OnCalendar=*-*-* *:47:00
+AccuracySec=1s
+Persistent=true
+Unit=mtg-ck-hourly.service
+
+[Install]
+WantedBy=timers.target

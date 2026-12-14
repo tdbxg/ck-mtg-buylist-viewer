@@ -1,7 +1,13 @@
 name: Update Card Kingdom buylist
+run-name: ${{ inputs.hourly_slot && format('CK hourly {0}', inputs.hourly_slot) || 'Update Card Kingdom buylist' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      hourly_slot:
+        description: Optional validated UTC slot from the server clock
+        required: false
+        type: string
   schedule:
     - cron: "20 * * * *"
 
@@ -13,7 +19,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      refresh: ${{ steps.gate.outputs.refresh }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: |
+            scripts/ck_hourly_gate.py
+            last_update.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check freshness after acquiring the shared workflow lock
+        id: gate
+        env:
+          CK_HOURLY_SLOT: ${{ inputs.hourly_slot }}
+        run: python scripts/ck_hourly_gate.py
+
   update:
+    needs: freshness
+    if: needs.freshness.outputs.refresh == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

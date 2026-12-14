@@ -1,0 +1,33 @@
+name: CK server hourly request
+
+on:
+  push:
+    branches: [ck-hourly-trigger]
+    paths: [ck-hourly/request.json]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ck-hourly-request-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Forward one validated clock request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CK_REQUEST_SHA: ${{ github.sha }}
+        run: python scripts/ck_hourly_relay.py

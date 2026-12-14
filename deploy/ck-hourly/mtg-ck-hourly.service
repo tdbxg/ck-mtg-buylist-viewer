@@ -1,0 +1,22 @@
+[Unit]
+Description=Submit and verify one CK hourly workflow request
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=mtg-ck-clock
+Group=mtg-ck-clock
+StateDirectory=mtg-ck-hourly
+StateDirectoryMode=0700
+LoadCredential=deploy_key:/etc/mtg-ck-hourly/deploy_key
+Environment=HOME=/var/lib/mtg-ck-hourly
+ExecStart=/usr/bin/python3 /srv/mtg/deploy/ck-hourly/ck_hourly_trigger.py
+TimeoutStartSec=30min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mtg-ck-hourly
+MemoryMax=256M
+Nice=10
