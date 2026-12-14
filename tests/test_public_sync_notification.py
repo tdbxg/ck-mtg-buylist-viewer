@@ -16,8 +16,9 @@ class PublicSyncNotificationTests(unittest.TestCase):
     def test_completed_ck_success_is_required_and_notification_cannot_write_repo(self):
         workflow = (ROOT / '.github/workflows/sync-public-site.yml').read_text()
         for expected in ('workflow_run:', 'types: [completed]', 'branches: [main]',
-                         'workflows: ["Update Card Kingdom buylist"]',
+                         'workflows: ["Update Card Kingdom buylist", "CK hourly *"]',
                          "github.event.workflow_run.conclusion == 'success'",
+                         'github.event.workflow_run.workflow_id == 310059644',
                          'head_repository.full_name == github.repository', 'contents: read'):
             self.assertIn(expected, workflow)
         self.assertNotIn('update_site_data.py', workflow)

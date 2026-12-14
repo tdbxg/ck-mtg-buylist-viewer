@@ -127,6 +127,20 @@ class GitRequestTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
+    def test_hourly_run_directly_notifies_after_capture_or_freshness_skip(self):
+        text = (ROOT / '.github/workflows/update-buylist.yml').read_text()
+        self.assertIn('notify-hourly-publication:', text)
+        self.assertIn('needs: [freshness, update]', text)
+        self.assertIn("always() && inputs.hourly_slot != ''", text)
+        self.assertIn("needs.freshness.result == 'success'", text)
+        self.assertIn("needs.update.result == 'success' || needs.freshness.outputs.refresh == 'false'", text)
+        self.assertIn('run: python3 scripts/notify_public_sync.py', text)
+
+    def test_public_notification_accepts_hourly_titles_and_checks_workflow_id(self):
+        text = (ROOT / '.github/workflows/sync-public-site.yml').read_text()
+        self.assertIn('"Update Card Kingdom buylist", "CK hourly *"', text)
+        self.assertIn('github.event.workflow_run.workflow_id == 310059644', text)
+
     def test_original_workflow_remains_locked_and_gates_before_capture(self):
         text = (ROOT / '.github/workflows/update-buylist.yml').read_text()
         self.assertIn('hourly_slot:', text)

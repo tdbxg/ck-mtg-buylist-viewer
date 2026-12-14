@@ -188,3 +188,29 @@ jobs:
             git commit -m "Update Card Kingdom MTG buylist data"
             python scripts/publish_snapshot.py
           fi
+
+  notify-hourly-publication:
+    needs: [freshness, update]
+    if: >-
+      always() && inputs.hourly_slot != '' &&
+      needs.freshness.result == 'success' &&
+      (needs.update.result == 'success' || needs.freshness.outputs.refresh == 'false')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/notify_public_sync.py
+            /last_update.json
+      - name: Notify the existing restricted cloud receiver and verify CK metadata
+        env:
+          CK_PUBLIC_SYNC_SSH_KEY: ${{ secrets.CK_PUBLIC_SYNC_SSH_KEY }}
+          CK_PUBLIC_SYNC_KNOWN_HOSTS: ${{ vars.CK_PUBLIC_SYNC_KNOWN_HOSTS }}
+        run: python3 scripts/notify_public_sync.py
