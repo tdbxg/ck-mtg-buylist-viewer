@@ -2,12 +2,18 @@
 
 The server timer requests the existing CK workflow every hour at minute 47.
 GitHub still collects CK and publishes the same nine CK-owned data files.
-The existing successful-workflow notification and atomic server publisher are
-unchanged. No Mac or logged-in desktop session is required.
+The existing restricted notification script and atomic server publisher are
+reused. No Mac or logged-in desktop session is required.
 
 The completion notification accepts both the original workflow name and the
 `CK hourly *` run title. Its job also checks the fixed CK workflow ID before
 using the existing restricted sync receiver; unrelated workflows cannot notify it.
+The live regression found that the relayed run's completion event did not start
+that second workflow, even after the title filter was expanded. Hourly runs
+therefore call the same restricted notifier directly in a separate read-only
+job, after a successful capture or a freshness-covered skip. This does not add
+a collector, key or publication implementation. The original notification and
+server polling timer remain as fallbacks.
 
 The server uses a new, explicitly authorized deploy key for this repository.
 The private key remains root-only on the server and is passed to the restricted
