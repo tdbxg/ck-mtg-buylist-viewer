@@ -1,11 +1,11 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-13T15:16:51+00:00",
-    "lastNewPostAt": "2026-12-13T15:16:51+00:00",
-    "lastSuccessfulAt": "2026-12-13T15:16:51+00:00",
+    "lastCheckedAt": "2026-12-14T05:53:04+00:00",
+    "lastNewPostAt": "2026-12-14T05:53:04+00:00",
+    "lastSuccessfulAt": "2026-12-14T05:53:04+00:00",
     "status": "ok",
-    "newItems": 7,
-    "items": 172,
+    "newItems": 1,
+    "items": 173,
     "accounts": 1,
     "latestPublishedAt": "2026-12-13T12:00:03+00:00",
     "coverage": "publicIndexAndOfficialPosts",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-13T15:16:51+00:00",
+        "checkedAt": "2026-12-14T05:53:04+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -68,6 +68,21 @@
         "https://pbs.twimg.com/media/HZYlnoQbQAAJMJT.jpg",
         "https://pbs.twimg.com/media/HZYlohSaYAARpJd.jpg",
         "https://pbs.twimg.com/media/HZYlpfZacAAp0Aw.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2131969868056424946",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2131969868056424946",
+      "publishedAt": "2026-12-13T04:30:01+00:00",
+      "collectedAt": "2026-12-14T05:53:04+00:00",
+      "text": "【買取情報】\n✨旧枠ハイエンドカード高価買取中✨\n\n【EN】《ガイアの揺籃の地》210,000円買取\n【EN】《モックス・ダイアモンド》140,000円買取\n【EN】《ライオンの瞳のダイアモンド》100,000円買取\n\n高額コレクションも安心👍\n専門スタッフが1枚1枚丁寧に査定させていただきます💎 https://t.co/a3W3Oq8FYC",
+      "images": [
+        "https://pbs.twimg.com/media/HZYXV_7acAAsroZ.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
