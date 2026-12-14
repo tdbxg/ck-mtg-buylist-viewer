@@ -109,6 +109,22 @@ class GitRequestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reconcile_push('old', 'new', 'unexpected')
 
+    def test_promised_existing_blobs_are_not_downloaded_to_write_request_tree(self):
+        from ck_hourly_trigger import build_request_commit, make_request
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'repo.git'
+            subprocess.run(['git', 'init', '--bare', str(repo)], check=True, capture_output=True)
+            self.git(repo, 'config', 'user.name', 'Test')
+            self.git(repo, 'config', 'user.email', 'test@example.invalid')
+            blob = self.git(repo, 'hash-object', '-w', '--stdin', input='existing remote-only blob')
+            tree = self.git(repo, 'mktree', input=f'100644 blob {blob}\tlarge-snapshot.gz\n')
+            parent = self.git(repo, 'commit-tree', tree, input='main\n')
+            (repo / 'objects' / blob[:2] / blob[2:]).unlink()
+            request = make_request(datetime(2026, 12, 14, 19, 48, tzinfo=timezone.utc))
+            commit = build_request_commit(repo, parent, parent, request)
+            self.assertIn(blob, self.git(repo, 'ls-tree', commit, 'large-snapshot.gz'))
+            self.assertFalse((repo / 'objects' / blob[:2] / blob[2:]).exists())
+
 
 class WiringTests(unittest.TestCase):
     def test_original_workflow_remains_locked_and_gates_before_capture(self):

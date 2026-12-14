@@ -48,7 +48,8 @@ def build_request_commit(repo, parent, main, request):
         body = json.dumps(request, sort_keys=True, separators=(',', ':')) + '\n'
         blob = git(repo, 'hash-object', '-w', '--stdin', input=body, env=env)
         git(repo, 'update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + REQUEST_PATH, env=env)
-        tree = git(repo, 'write-tree', env=env)
+        # Existing main blobs are already on GitHub; only the new request is local.
+        tree = git(repo, 'write-tree', '--missing-ok', env=env)
         parents = ['-p', parent] + (['-p', main] if parent != main else [])
         return git(repo, 'commit-tree', tree, *parents, input='CK hourly request ' + request['slot'] + '\n', env=env)
     finally:
