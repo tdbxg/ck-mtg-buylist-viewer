@@ -13,7 +13,7 @@
       <p id="metaLine">正在载入数据...</p>
     </div>
     <div class="header-actions">
-      <div class="data-refresh" aria-label="回收数据更新">
+      <div class="data-refresh" aria-label="回收数据更新" aria-live="polite">
         <div class="data-refresh-buttons">
           <button id="triggerBuylistUpdateButton" type="button">更新回收数据</button>
           <button id="reloadDataButton" class="icon-button" type="button" title="重新读取最新数据" aria-label="重新读取最新数据">↻</button>
@@ -329,9 +329,10 @@
     </article>
   </template>
 
-  <script src="./japan-cache.js?v=20261203-cache"></script>
+  <script src="./japan-cache.js?v=20261215-auto-v1"></script>
   <script src="./card-images.js?v=20261204-local"></script>
   <script src="./ck-hareruya.js?v=20261210-reference"></script>
-  <script src="./app.js?v=20261210-hareruya"></script>
+  <script src="./ck-auto-refresh.js?v=20261215-auto-v1"></script>
+  <script src="./app.js?v=20261215-auto-v1"></script>
 </body>
 </html>
