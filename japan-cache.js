@@ -105,19 +105,23 @@
   }
   const valid = (data) => data && typeof data === "object" && !Array.isArray(data);
   async function read(url) { return (await record(url))?.data || null; }
-  async function load(url, validate = valid) {
+  async function load(url, validate = valid, options = {}) {
     key(url);
     const previous = await record(url);
     // Revalidate a stable URL: unchanged data uses the browser's HTTP cache.
-    const response = await fetch(url, { cache: "no-cache" });
+    const fetchOptions = { cache: "no-cache" };
+    if (options.signal) fetchOptions.signal = options.signal;
+    const response = await fetch(url, fetchOptions);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const etag = response.headers.get("ETag");
     if (etag && previous?.etag === etag && validate(previous.data)) {
       if (response.body) await response.body.cancel();
+      if (options.signal?.aborted) throw new Error("价格数据请求已取消");
       return previous.data;
     }
     const data = await decode(response, url);
     if (!validate(data)) throw new Error("价格数据格式不正确，保留已保存结果");
+    if (options.signal?.aborted) throw new Error("价格数据请求已取消");
     await record(url, { data, etag });
     return data;
   }

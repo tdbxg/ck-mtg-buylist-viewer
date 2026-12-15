@@ -329,8 +329,19 @@ function expandPackedData(payload) {
   };
 }
 
+function restoreSelectValue(select, value, label) {
+  if (value && ![...select.options].some(option => option.value === value)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label || value;
+    select.appendChild(option);
+  }
+  select.value = value;
+}
+
 function populateEditions() {
   const current = els.editionSelect.value;
+  const currentLabel = els.editionSelect.selectedOptions[0]?.textContent;
   const frag = document.createDocumentFragment();
   const first = document.createElement("option");
   first.value = "";
@@ -344,7 +355,7 @@ function populateEditions() {
     frag.appendChild(option);
   }
   els.editionSelect.replaceChildren(frag);
-  els.editionSelect.value = current;
+  restoreSelectValue(els.editionSelect, current, currentLabel);
   renderEditionFinder();
 }
 
@@ -356,6 +367,7 @@ function renderFinderResults(container, items, toButton) {
 
 function populateSetYears() {
   const current = els.setYearSelect.value;
+  const currentLabel = els.setYearSelect.selectedOptions[0]?.textContent;
   const years = [...new Set(getSets().map((item) => String(item.releasedAt || "").slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
   const frag = document.createDocumentFragment();
   const first = document.createElement("option");
@@ -369,7 +381,7 @@ function populateSetYears() {
     frag.appendChild(option);
   }
   els.setYearSelect.replaceChildren(frag);
-  els.setYearSelect.value = years.includes(current) ? current : "";
+  restoreSelectValue(els.setYearSelect, current, currentLabel);
 }
 
 function renderSetFinder() {
@@ -444,6 +456,7 @@ function getSets() {
 
 function populateSets() {
   const current = els.setSelect.value;
+  const currentLabel = els.setSelect.selectedOptions[0]?.textContent;
   const frag = document.createDocumentFragment();
   const first = document.createElement("option");
   first.value = "";
@@ -456,7 +469,7 @@ function populateSets() {
     frag.appendChild(option);
   }
   els.setSelect.replaceChildren(frag);
-  els.setSelect.value = current;
+  restoreSelectValue(els.setSelect, current, currentLabel);
   populateSetYears();
   renderSetFinder();
 }
@@ -930,7 +943,7 @@ function bindEvents() {
   });
   els.triggerBuylistUpdateButton.addEventListener("click", () => {
     window.open(BUYLIST_WORKFLOW_URL, "_blank", "noopener,noreferrer");
-    els.dataRefreshStatus.textContent = "已请求打开更新页；运行完成后点右侧 ↻";
+    els.dataRefreshStatus.textContent = "已打开更新页；新数据发布后会自动更新";
   });
   els.reloadDataButton.addEventListener("click", () => {
     els.reloadDataButton.disabled = true;
@@ -1229,6 +1242,7 @@ async function init() {
   renderHistory();
   switchView("query", false);
   loadHareruyaData();
+  startCkAutoRefresh();
 }
 
 function updateMetaLine() {
@@ -1539,6 +1553,74 @@ function loadFullData() {
     }
   })();
   return fullDataPromise;
+}
+
+function startCkAutoRefresh() {
+  if (!window.CkAutoRefresh) return;
+  const defaultStatus = "每小时完整更新 · 涨跌榜每15分钟采样";
+  let failed = false;
+  const refresh = CkAutoRefresh.create({
+    current: () => ({data: state.data, full: state.fullDataLoaded, cached: state.cachedSnapshot}),
+    visible: () => !document.hidden,
+    busy: () => Boolean(fullDataPromise),
+    readVersion: async () => {
+      const abort = new AbortController();
+      const timeout = setTimeout(() => abort.abort(), 8000);
+      try {
+        const response = await fetch("./last_update.json", {cache: "no-store", signal: abort.signal});
+        if (!response.ok) throw new Error(`CK update check failed: ${response.status}`);
+        return await response.json();
+      } finally { clearTimeout(timeout); }
+    },
+    load: async (version, full) => {
+      const url = full ? "./data.json.gz" : "./data_fast.json.gz";
+      const abort = new AbortController();
+      const timeout = setTimeout(() => abort.abort(), full ? 90000 : 45000);
+      let raw;
+      try {
+        raw = await JapanCache.load(url, value => Array.isArray(value?.cards)
+          && value.meta?.generatedAt === version.generatedAt
+          && (full ? value.meta.mode !== "fast" : value.meta.mode === "fast"), {signal: abort.signal});
+      } finally { clearTimeout(timeout); }
+      const data = expandPackedData(raw);
+      await applyReservedList(data);
+      return data;
+    },
+    apply: data => {
+      state.data = data;
+      state.cachedSnapshot = false;
+      state.ocrIndex = null;
+      populateSets();
+      populateEditions();
+      populateRecentSets();
+      readControls();
+      updateMetaLine();
+      const meta = data.meta;
+      els.cardCount.textContent = Number(meta.fullCards || meta.cards || 0).toLocaleString("zh-CN");
+      els.sealedCount.textContent = Number(meta.sealed || 0).toLocaleString("zh-CN");
+      els.rate.textContent = Number(meta.usdCny).toFixed(4);
+      render();
+      void loadHareruyaData();
+    },
+    onError: () => {
+      failed = true;
+      els.dataRefreshStatus.textContent = "暂时无法自动更新，保留当前数据";
+    },
+  });
+  const check = async () => {
+    const result = await refresh.check();
+    if (result.status === "updated") {
+      failed = false;
+      els.dataRefreshStatus.textContent = "数据已自动更新 · 已保留筛选条件";
+    } else if (result.status === "current" && failed) {
+      failed = false;
+      els.dataRefreshStatus.textContent = defaultStatus;
+    }
+  };
+  setInterval(check, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void check(); });
+  window.addEventListener("online", () => { void check(); });
+  void check();
 }
 
 init().catch((err) => {
