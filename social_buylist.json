@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-14T23:40:15+00:00",
-    "lastNewPostAt": "2026-12-14T23:40:15+00:00",
-    "lastSuccessfulAt": "2026-12-14T23:40:15+00:00",
+    "lastCheckedAt": "2026-12-15T17:12:33+00:00",
+    "lastNewPostAt": "2026-12-15T17:12:33+00:00",
+    "lastSuccessfulAt": "2026-12-15T17:12:33+00:00",
     "status": "ok",
-    "newItems": 1,
-    "items": 174,
+    "newItems": 4,
+    "items": 178,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-14T12:00:04+00:00",
+    "latestPublishedAt": "2026-12-15T12:30:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-14T23:40:15+00:00",
+        "checkedAt": "2026-12-15T17:12:33+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,51 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2132815438384173357",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2132815438384173357",
+      "publishedAt": "2026-12-15T12:30:00+00:00",
+      "collectedAt": "2026-12-15T17:12:33+00:00",
+      "text": "【買取情報】\n✨モダン買取中!!✨\n\n《オパールのモックス》 25,000円買取\n《否定の力》 7,000円買取\n《オセロットの群れ》 6,000円買取\n《宝石の洞窟》 6,000円買取\n\nお持ち込みはスリーブ抜き・仕分けなしでOK👍\n全国の店舗＆ネット買取、どこでも同じ金額で買取ります！ https://t.co/AgP94Aff8T",
+      "images": [
+        "https://pbs.twimg.com/media/HZkMWh8aAAAmhct.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2132785241655783704",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2132785241655783704",
+      "publishedAt": "2026-12-15T10:30:01+00:00",
+      "collectedAt": "2026-12-15T17:12:33+00:00",
+      "text": "【買取情報】\n✨レガシー買取中!!✨\n\n《金属細工師》 15,000円買取\n《無のロッド》 15,000円買取\n《古えの墳墓》 15,000円買取\n《浅すぎる墓穴》 12,000円買取\n\n1枚からお気軽にどうぞ🙌\nスリーブのまま持込OK‼️\n全店同額買取です✨ https://t.co/zShVNhoJwg",
+      "images": [
+        "https://pbs.twimg.com/media/HZkMKeVbsAArNTK.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2132777693137764402",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2132777693137764402",
+      "publishedAt": "2026-12-15T10:00:01+00:00",
+      "collectedAt": "2026-12-15T17:12:33+00:00",
+      "text": "【買取情報】\n✨ゲームチェンジャー買取中!!✨\n\n《直観》 30,000円買取\n《適者生存》 30,000円買取\n《金属モックス》 12,000円買取\n《宝石の洞窟》 9,000円買取\n\n面倒なカードの仕分けは不要‼️\nスリーブに入れたままお持ちください💨\n晴れる屋なら、店頭でもネットでも買取価格は同じです✨ https://t.co/48vIPZZCkY",
+      "images": [
+        "https://pbs.twimg.com/media/HZkNJv-a8AAvusj.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2132445513999897034",
       "account": "hareruya_mtg",
@@ -35,6 +80,21 @@
         "https://pbs.twimg.com/media/HZfaFU6bkAMYfdZ.jpg",
         "https://pbs.twimg.com/media/HZfaGMMbwAAAjMA.jpg",
         "https://pbs.twimg.com/media/HZfaHE5bQAAEaNv.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2132362453304635727",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2132362453304635727",
+      "publishedAt": "2026-12-14T06:30:00+00:00",
+      "collectedAt": "2026-12-15T17:12:33+00:00",
+      "text": "【買取情報】\n✨日本語版スタンダード買取中!!✨\n\n《量子の謎かけ屋》 9,000円買取\n《ディープ・スペース・ナイン》 7,000円買取\n《アガサの魂の大釜》 5,000円買取\n《ジェイムズ・T・カーク船長》 4,000円買取\n\nスリーブ付きで持込OK🙆‍♀️\n仕分け不要＆全店同額買取です✨ https://t.co/dmTX6SUoLb",
+      "images": [
+        "https://pbs.twimg.com/media/HZeksdbaQAAq4aG.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
