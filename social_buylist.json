@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-17T01:01:18+00:00",
-    "lastNewPostAt": "2026-12-16T19:04:04+00:00",
-    "lastSuccessfulAt": "2026-12-17T01:01:18+00:00",
+    "lastCheckedAt": "2026-12-17T07:26:55+00:00",
+    "lastNewPostAt": "2026-12-17T07:26:55+00:00",
+    "lastSuccessfulAt": "2026-12-17T07:26:55+00:00",
     "status": "ok",
-    "newItems": 0,
-    "items": 183,
+    "newItems": 2,
+    "items": 185,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-16T12:00:04+00:00",
+    "latestPublishedAt": "2026-12-17T06:30:00+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-17T01:01:18+00:00",
+        "checkedAt": "2026-12-17T07:26:55+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,21 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2133449614330327276",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2133449614330327276",
+      "publishedAt": "2026-12-17T06:30:00+00:00",
+      "collectedAt": "2026-12-17T07:26:55+00:00",
+      "text": "【買取情報】\n✨モダン買取中!!✨\n\n《アナグマモグラの仔》 7,000円買取\n《オセロットの群れ》 6,000円買取\n《水辺の学舎、水面院》 6,000円買取\n《ウルザの物語》 5,000円買取\n\nスリーブ抜き・仕分け不要で全店同額買取🙌\n査定の待ち時間は大会参加可能‼️ https://t.co/gFCz3wGVvW",
+      "images": [
+        "https://pbs.twimg.com/media/HZt4rvha4AACfiz.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2133170293048844608",
       "account": "hareruya_mtg",
@@ -49,6 +64,23 @@
       "text": "【買取情報】\n✨スタンダードレア土地買取中!!✨\n\n《魂の洞窟》 7,000円買取\n《始まりの町》 2,500円買取\n《轟音の滝》 2,500円買取\n《マルチバースへの通り道》 1,800円買取\n\n面倒なカードの仕分けは不要‼️\nスリーブに入れたままお持ちください💨 https://t.co/CCLTgCDpgp",
       "images": [
         "https://pbs.twimg.com/media/HZpdnzRbUAA05y8.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
+    {
+      "id": "2133072128362836120",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2133072128362836120",
+      "publishedAt": "2026-12-16T05:30:00+00:00",
+      "collectedAt": "2026-12-17T07:26:55+00:00",
+      "text": "【買取情報】\n✨パワー9 買取中!!✨\n\n《Black Lotus》[LEA]18,000,000円買取\n《Black Lotus》[LEB]7,000,000円買取\n《Black Lotus》[2ED]4,500,000円買取\n\n専門スタッフが1枚1枚、丁寧に査定いたします🔍\n全店舗＆ネットでも同額で買取です！🙋 https://t.co/KhJAvxZUbM",
+      "images": [
+        "https://pbs.twimg.com/media/HZoG4sYbgAAaZGW.jpg",
+        "https://pbs.twimg.com/media/HZoG5FbaAAAsICK.jpg",
+        "https://pbs.twimg.com/media/HZoG5UtbUAAgGLo.jpg"
       ],
       "priceStatus": "imageReviewNeeded",
       "source": "X public post",
