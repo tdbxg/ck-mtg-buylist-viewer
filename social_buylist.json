@@ -1,19 +1,19 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-18T09:02:46+00:00",
-    "lastNewPostAt": "2026-12-18T09:02:46+00:00",
-    "lastSuccessfulAt": "2026-12-18T09:02:46+00:00",
+    "lastCheckedAt": "2026-12-18T15:53:55+00:00",
+    "lastNewPostAt": "2026-12-18T15:53:55+00:00",
+    "lastSuccessfulAt": "2026-12-18T15:53:55+00:00",
     "status": "ok",
-    "newItems": 2,
-    "items": 188,
+    "newItems": 1,
+    "items": 189,
     "accounts": 1,
-    "latestPublishedAt": "2026-12-18T03:00:03+00:00",
+    "latestPublishedAt": "2026-12-18T12:00:02+00:00",
     "coverage": "publicIndexAndOfficialPosts",
     "coverageNote": "公开实时索引发现链接，X 原帖核验内容与时间；索引可能延迟，不保证完整时间线。图片报价须按版本复核。",
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-18T09:02:46+00:00",
+        "checkedAt": "2026-12-18T15:53:55+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -22,6 +22,21 @@
     "checkIntervalMinutes": 60
   },
   "items": [
+    {
+      "id": "2133895056876822776",
+      "account": "hareruya_mtg",
+      "shop": "晴屋官方总账号",
+      "url": "https://x.com/hareruya_mtg/status/2133895056876822776",
+      "publishedAt": "2026-12-18T12:00:02+00:00",
+      "collectedAt": "2026-12-18T15:53:55+00:00",
+      "text": "【買取情報】\n✨スタンダードレア土地買取中!!✨\n\n《始まりの町》 2,500円買取\n《行き届いた書庫》 2,500円買取\n《轟音の滝》 2,500円買取\n《サンビロウの境界》 2,000円買取\n\nスリーブ付きで持込OK🙆‍♀️\n仕分け不要＆全店同額買取です✨\n大会参加のついでにお気軽にお持ち込みを✨ https://t.co/8QmnZEBnNp",
+      "images": [
+        "https://pbs.twimg.com/media/HZzz6lVa0AA9Yo8.jpg"
+      ],
+      "priceStatus": "imageReviewNeeded",
+      "source": "X public post",
+      "quotes": []
+    },
     {
       "id": "2133759166741356570",
       "account": "hareruya_mtg",
