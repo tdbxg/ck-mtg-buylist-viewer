@@ -1298,6 +1298,15 @@ def make_offer(card, store, price, captured, url, verified=True, quantity=None, 
             'scryfallId': card.get('scryfallId'), 'language': source['language']}
 
 
+def pages_bigweb_snapshot(input_dir, snapshot, progress, partial):
+    # Only the in-repository Pages build uses the reviewed public fallback.
+    # Never shadow a server's own snapshot, refresh progress or quarantine.
+    if partial or snapshot or progress or Path(input_dir).resolve() != ROOT:
+        return partial
+    path = ROOT / "japan-bigweb-reviewed.json.gz"
+    return path if path.is_file() else None
+
+
 def validated_partial(path):
     data = read(str(path))
     meta = data.get('meta', {})
@@ -1846,6 +1855,9 @@ def _build(input_dir=None, output_dir=None, bigweb_snapshot=None, bigweb_progres
                           catalogCoverage={k: bm.get(k) for k in ('reportedItems', 'observedItems', 'scanFinished', 'duplicateItems', 'conflictingItems', 'missingItems', 'reconciliation')})
                 if bm.get('scanFinished'):
                     bw['coverage'] = '已扫描所有初始公开分页；计数、重复与冲突核对结果另列，不代表全目录完整'
+                elif bm.get('reviewedPagesSubset') is True:
+                    bw['coverage'] = '仅含已核验的部分公开报价，非完整目录；报价时间见各条记录'
+                    bw['catalogCoverage']['reviewedPagesSubset'] = True
     next(x for x in sources if x['id'] == 'cardrush').update(source_health(cr['meta'], read(str(cardrush_status)) if cardrush_status else load('cardrush_buylist_status.json', default={}), datetime.fromisoformat(at)))
     all_quotes = defaultdict(list)
     for card in rows:
@@ -1932,6 +1944,8 @@ if __name__ == '__main__':
     parser.add_argument('--retail-snapshot', action='append', type=Path, default=[])
     parser.add_argument('--opportunity-cache', type=Path)
     args = parser.parse_args()
+    args.bigweb_partial = pages_bigweb_snapshot(args.input_dir, args.bigweb_snapshot,
+                                               args.bigweb_progress, args.bigweb_partial)
     build(args.input_dir, args.output_dir, args.bigweb_snapshot, args.bigweb_progress, args.catalog,
           args.bigweb_partial, args.shops_snapshot, args.retail_snapshot, args.cardrush_status,
           args.opportunity_cache)
