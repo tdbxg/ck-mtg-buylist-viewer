@@ -1,6 +1,6 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-23T07:58:53+00:00",
+    "lastCheckedAt": "2026-12-23T16:01:32+00:00",
     "lastNewPostAt": "2026-12-18T15:53:55+00:00",
     "lastSuccessfulAt": "2026-12-19T00:10:13+00:00",
     "status": "partial",
@@ -13,12 +13,27 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-23T07:58:53+00:00",
+        "checkedAt": "2026-12-23T16:01:32+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
     ],
     "failures": [
+      {
+        "account": "hareruya_mtg",
+        "postId": "2135691912862417016",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
+      {
+        "account": "hareruya_mtg",
+        "postId": "2135676805562634554",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
+      {
+        "account": "hareruya_mtg",
+        "postId": "2135654140147532258",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
       {
         "account": "hareruya_mtg",
         "postId": "2135631492105773411",
