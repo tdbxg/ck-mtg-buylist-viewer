@@ -1,6 +1,6 @@
 {
   "meta": {
-    "lastCheckedAt": "2026-12-27T02:55:55+00:00",
+    "lastCheckedAt": "2026-12-27T10:22:03+00:00",
     "lastNewPostAt": "2026-12-18T15:53:55+00:00",
     "lastSuccessfulAt": "2026-12-19T00:10:13+00:00",
     "status": "partial",
@@ -13,7 +13,7 @@
     "sources": [
       {
         "account": "hareruya_mtg",
-        "checkedAt": "2026-12-27T02:55:55+00:00",
+        "checkedAt": "2026-12-27T10:22:03+00:00",
         "status": "publicSearchIndex",
         "visiblePosts": 39
       }
@@ -21,7 +21,27 @@
     "failures": [
       {
         "account": "hareruya_mtg",
+        "postId": "2137050845279813764",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
+      {
+        "account": "hareruya_mtg",
+        "postId": "2137043295758901544",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
+      {
+        "account": "hareruya_mtg",
+        "postId": "2137028198714003533",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
+      {
+        "account": "hareruya_mtg",
         "postId": "2137013094652276917",
+        "error": "HTTPError: HTTP Error 403: Forbidden"
+      },
+      {
+        "account": "hareruya_mtg",
+        "postId": "2136786609735680102",
         "error": "HTTPError: HTTP Error 403: Forbidden"
       },
       {
@@ -192,21 +212,6 @@
       {
         "account": "hareruya_mtg",
         "postId": "2134212144086372445",
-        "error": "HTTPError: HTTP Error 403: Forbidden"
-      },
-      {
-        "account": "hareruya_mtg",
-        "postId": "2134151748633711069",
-        "error": "HTTPError: HTTP Error 403: Forbidden"
-      },
-      {
-        "account": "hareruya_mtg",
-        "postId": "2134121559396581629",
-        "error": "HTTPError: HTTP Error 403: Forbidden"
-      },
-      {
-        "account": "hareruya_mtg",
-        "postId": "2133789363897291192",
         "error": "HTTPError: HTTP Error 403: Forbidden"
       }
     ],
