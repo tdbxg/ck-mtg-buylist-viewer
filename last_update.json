@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-30T06:32:40+00:00",
-  "cardKingdomCreatedAt": "2026-12-29 22:10:42",
-  "sealedCreatedAt": "2026-12-29 22:10:52",
+  "generatedAt": "2026-12-30T15:14:47+00:00",
+  "cardKingdomCreatedAt": "2026-12-30 06:07:28",
+  "sealedCreatedAt": "2026-12-30 06:07:37",
   "usdCny": 6.682196,
   "fxUpdatedAt": "Wed, 30 Dec 2026 00:02:32 +0000",
   "cards": 155470,
@@ -10,15 +10,15 @@
   "missingImage": 83,
   "updateMode": "github-actions-static",
   "missingPrintsRecovered": 0,
-  "scryfallMarketMatchedUsd": 151470,
-  "scryfallMarketMatchedEur": 151190,
+  "scryfallMarketMatchedUsd": 151473,
+  "scryfallMarketMatchedEur": 151199,
   "scryfallMarketSource": "Scryfall public USD/EUR price fields",
-  "scryfallMarketUpdatedAt": "2026-12-29T22:06:47.020+00:00",
-  "scryfallMarketAcquiredAt": "2026-12-30T06:32:46+00:00",
-  "scryfallMarketDownloadUrl": "https://data.scryfall.io/default-cards/default-cards-20261229220647.jsonl.gz",
+  "scryfallMarketUpdatedAt": "2026-12-30T10:06:35.128+00:00",
+  "scryfallMarketAcquiredAt": "2026-12-30T15:14:56+00:00",
+  "scryfallMarketDownloadUrl": "https://data.scryfall.io/default-cards/default-cards-20261230100635.jsonl.gz",
   "scryfallMarketBulkCards": 120323,
   "scryfallMarketStatus": "fresh",
-  "sealedImagesCached": 1338,
+  "sealedImagesCached": 1337,
   "sealedImagesFetched": 0,
-  "sealedImagesMissing": 45
+  "sealedImagesMissing": 46
 }
